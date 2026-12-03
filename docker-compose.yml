@@ -40,7 +40,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=ekafy-network"
-      - "traefik.http.routers.wedapola.rule=Host(`${APP_HOST:-wadapola.ekafy.com}`)"
+      - "traefik.http.routers.wedapola.rule=Host(`${APP_HOST:-wedapola.ekafy.com}`)"
       - "traefik.http.routers.wedapola.entrypoints=web"
       - "traefik.http.services.wedapola.loadbalancer.server.port=3000"
     networks:
