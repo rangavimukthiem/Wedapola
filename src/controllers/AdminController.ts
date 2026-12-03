@@ -36,9 +36,74 @@ export class AdminController {
         }
     }
 
+    async getKycQueue(_req: Request, res: Response): Promise<void> {
+        try {
+            res.status(200).json(await adminService.getKycQueue());
+        } catch (error) {
+            console.error('KYC queue error:', error);
+            res.status(500).json({ error: 'Failed to retrieve KYC applications' });
+        }
+    }
+
+    async getKycDocument(req: Request, res: Response): Promise<void> {
+        try {
+            const technicianId = Number.parseInt(req.params.id as string, 10);
+            if (!Number.isInteger(technicianId) || technicianId < 1) {
+                res.status(400).json({ error: 'Invalid worker ID' });
+                return;
+            }
+            const document = await adminService.getKycDocument(technicianId, req.params.docType as string);
+            res.setHeader('Cache-Control', 'private, no-store');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Content-Type', document.mimeType);
+            res.setHeader('Content-Disposition', 'inline');
+            res.status(200).send(document.buffer);
+        } catch (error: any) {
+            const notFound = error.message === 'KYC document not found';
+            const unsupported = error.message === 'Unsupported KYC document type';
+            const status = notFound ? 404 : unsupported ? 400 : 500;
+            if (status === 500) console.error('KYC document retrieval error:', error);
+            res.status(status).json({ error: notFound || unsupported ? error.message : 'Failed to retrieve KYC document' });
+        }
+    }
+
+    async reviewKyc(req: Request, res: Response): Promise<void> {
+        try {
+            const technicianId = Number.parseInt(req.params.id as string, 10);
+            const { decision, reason } = req.body;
+            if (!Number.isInteger(technicianId) || technicianId < 1) {
+                res.status(400).json({ error: 'Invalid worker ID' });
+                return;
+            }
+            if (!['approve', 'reject'].includes(decision)) {
+                res.status(400).json({ error: 'Decision must be approve or reject' });
+                return;
+            }
+            if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500)) {
+                res.status(400).json({ error: 'Rejection reason must be 500 characters or fewer' });
+                return;
+            }
+            const result = await adminService.reviewKyc(technicianId, decision, reason);
+            res.status(200).json(result);
+        } catch (error: any) {
+            const clientErrors = [
+                'KYC application is not pending review',
+                'Required NIC, selfie, and worker skill details must be submitted',
+                'One or more identity documents are unavailable',
+                'A rejection reason is required',
+                'KYC application has already been reviewed'
+            ];
+            const isClientError = clientErrors.includes(error.message);
+            if (!isClientError) console.error('KYC review error:', error);
+            res.status(isClientError ? 400 : 500).json({
+                error: isClientError ? error.message : 'Failed to review KYC application'
+            });
+        }
+    }
+
     async createTechnician(req: Request, res: Response): Promise<void> {
         try {
-            const { name, phone, nicNumber, bio, verificationStatus, categoryId, latitude, longitude } = req.body;
+            const { name, phone, nicNumber, bio, categoryId, latitude, longitude } = req.body;
             if (!name || !phone) {
                 res.status(400).json({ error: 'Name and phone are required' });
                 return;
@@ -49,7 +114,6 @@ export class AdminController {
                 phone,
                 nicNumber,
                 bio,
-                verificationStatus,
                 categoryId: categoryId ? parseInt(categoryId, 10) : undefined,
                 latitude: latitude ? parseFloat(latitude) : undefined,
                 longitude: longitude ? parseFloat(longitude) : undefined

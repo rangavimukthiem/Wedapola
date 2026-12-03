@@ -1,16 +1,79 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
+import { UploadedFile } from '../services/storage/StorageProvider';
+import { storageService } from '../services/storage/StorageService';
 import { userService } from '../services/UserService';
+
+const AVATAR_TYPES = {
+    'image/jpeg': { extension: 'jpg', signature: (buffer: Buffer) => buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff },
+    'image/png': { extension: 'png', signature: (buffer: Buffer) => buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+    'image/webp': { extension: 'webp', signature: (buffer: Buffer) => buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP' }
+} as const;
 
 export class UserController {
     async getMe(req: AuthRequest, res: Response): Promise<void> {
         try {
             const userId = req.user!.userId;
-            const role = req.user!.role;
+            const role = req.user!.activeRole;
             const profile = await userService.getUserProfile(userId, role);
             res.status(200).json(profile);
         } catch (error: any) {
             res.status(404).json({ error: error.message });
+        }
+    }
+
+    async uploadAvatar(req: AuthRequest, res: Response): Promise<void> {
+        const file = req.file;
+        if (!file) {
+            res.status(400).json({ error: 'Avatar image is required' });
+            return;
+        }
+
+        const imageType = AVATAR_TYPES[file.mimetype as keyof typeof AVATAR_TYPES];
+        if (!imageType || !imageType.signature(file.buffer)) {
+            res.status(400).json({ error: 'Avatar must be a valid JPEG, PNG, or WebP image' });
+            return;
+        }
+
+        const userId = req.user!.userId;
+        let uploadedFile: Awaited<ReturnType<typeof storageService.uploadFile>> | undefined;
+        try {
+            const safeFile: UploadedFile = {
+                ...file,
+                originalname: `avatar.${imageType.extension}`
+            };
+            uploadedFile = await storageService.uploadFile(safeFile, userId, 'avatar', String(userId), 'PUBLIC');
+
+            let oldAvatarKeys: string[];
+            try {
+                oldAvatarKeys = await userService.updateAvatar(userId, uploadedFile.url, uploadedFile.storageKey);
+            } catch (error) {
+                try {
+                    const deleted = await storageService.deleteFile(uploadedFile.storageKey);
+                    if (!deleted) {
+                        console.error(`Failed to clean up unused avatar upload: ${uploadedFile.storageKey}`);
+                    }
+                } catch (cleanupError) {
+                    console.error('Failed to clean up an unused avatar upload:', cleanupError);
+                }
+                throw error;
+            }
+
+            for (const oldKey of oldAvatarKeys) {
+                try {
+                    const deleted = await storageService.deleteFile(oldKey);
+                    if (!deleted) {
+                        console.error(`Failed to remove replaced avatar: ${oldKey}`);
+                    }
+                } catch (error) {
+                    console.error(`Failed to remove replaced avatar: ${oldKey}`, error);
+                }
+            }
+
+            res.status(200).json({ success: true, avatarUrl: uploadedFile.url });
+        } catch (error) {
+            console.error('Avatar upload error:', error);
+            res.status(500).json({ error: 'Failed to update profile photo' });
         }
     }
 

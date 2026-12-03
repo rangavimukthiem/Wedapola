@@ -13,6 +13,9 @@ router.use(requireRole(['ADMIN']));
 
 router.get('/stats', adminController.getStats.bind(adminController));
 router.get('/technicians', adminController.getTechnicians.bind(adminController));
+router.get('/kyc', adminController.getKycQueue.bind(adminController));
+router.get('/kyc/:id/documents/:docType', adminController.getKycDocument.bind(adminController));
+router.patch('/kyc/:id/review', adminController.reviewKyc.bind(adminController));
 router.post('/technicians', adminController.createTechnician.bind(adminController));
 router.patch('/technicians/:id/status', adminController.updateTechnicianStatus.bind(adminController));
 router.get('/inquiries', adminController.getInquiries.bind(adminController));

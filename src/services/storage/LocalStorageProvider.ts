@@ -41,7 +41,9 @@ export class LocalStorageProvider implements StorageProvider {
 
         return {
             storageKey,
-            url: this.getUrl(storageKey, 'PUBLIC') // By default return public URL structure
+            url: this.getUrl(storageKey, 'PUBLIC'),
+            storageProvider: 'local',
+            storageBucket: null
         };
     }
 
@@ -66,5 +68,9 @@ export class LocalStorageProvider implements StorageProvider {
     async exists(storageKey: string): Promise<boolean> {
         const filePath = path.join(this.storagePath, storageKey);
         return fs.existsSync(filePath);
+    }
+
+    async read(storageKey: string): Promise<Buffer> {
+        return fs.promises.readFile(path.join(this.storagePath, storageKey));
     }
 }

@@ -1,20 +1,70 @@
 import pool from '../config/db';
 
 export class UserService {
+    async updateAvatar(userId: number, avatarUrl: string, newStorageKey: string): Promise<string[]> {
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [userRows]: any = await connection.execute(
+                'SELECT id FROM users WHERE id = ? FOR UPDATE',
+                [userId]
+            );
+            if (userRows.length === 0) {
+                throw new Error('User not found');
+            }
+
+            const [profileRows]: any = await connection.execute(
+                `SELECT
+                    (SELECT COUNT(*) FROM customer_profiles WHERE user_id = ?) AS customer_count,
+                    (SELECT COUNT(*) FROM technician_profiles WHERE user_id = ?) AS worker_count`,
+                [userId, userId]
+            );
+            if (profileRows[0].customer_count === 0 || profileRows[0].worker_count === 0) {
+                throw new Error('User profiles are incomplete');
+            }
+
+            const [oldAvatarRows]: any = await connection.execute(
+                `SELECT storage_key FROM storage_files
+                 WHERE owner_id = ? AND entity_type = 'avatar' AND entity_id = ?
+                   AND visibility = 'PUBLIC' AND storage_key <> ?`,
+                [userId, userId, newStorageKey]
+            );
+
+            await connection.execute(
+                'UPDATE customer_profiles SET avatar_url = ? WHERE user_id = ?',
+                [avatarUrl, userId]
+            );
+            await connection.execute(
+                'UPDATE technician_profiles SET avatar_url = ? WHERE user_id = ?',
+                [avatarUrl, userId]
+            );
+            await connection.commit();
+            return oldAvatarRows.map((row: { storage_key: string }) => row.storage_key);
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
+    }
+
     async getUserProfile(userId: number, role: string) {
         const [userRows]: any = await pool.execute('SELECT id, email, role, status FROM users WHERE id = ?', [userId]);
         if (userRows.length === 0) throw new Error('User not found');
         const user = userRows[0];
 
-        if (role === 'CUSTOMER') {
-            const [profileRows]: any = await pool.execute('SELECT * FROM customer_profiles WHERE user_id = ?', [userId]);
-            return { ...user, profile: profileRows[0] };
-        } else if (role === 'TECHNICIAN') {
-            const [profileRows]: any = await pool.execute('SELECT * FROM technician_profiles WHERE user_id = ?', [userId]);
-            return { ...user, profile: profileRows[0] };
-        }
-        
-        return user;
+        const [customerRows]: any = await pool.execute('SELECT * FROM customer_profiles WHERE user_id = ? LIMIT 1', [userId]);
+        const [workerRows]: any = await pool.execute('SELECT * FROM technician_profiles WHERE user_id = ? LIMIT 1', [userId]);
+        const customerProfile = customerRows[0] || null;
+        const workerProfile = workerRows[0] || null;
+
+        return {
+            ...user,
+            capabilities: user.role === 'ADMIN' ? ['ADMIN'] : ['CLIENT', 'WORKER'],
+            profile: role === 'TECHNICIAN' ? workerProfile : customerProfile,
+            customerProfile,
+            workerProfile
+        };
     }
 
     async updateCustomerProfile(userId: number, name: string, phone: string) {
@@ -39,8 +89,6 @@ export class UserService {
                 'INSERT INTO technician_profiles (user_id, name, phone, bio, latitude, longitude, service_radius) VALUES (?, ?, ?, ?, ?, ?, ?)',
                 [userId, data.name, data.phone, data.bio, data.latitude, data.longitude, data.service_radius]
             );
-            // Upgrade role if first time
-            await pool.execute('UPDATE users SET role = "TECHNICIAN" WHERE id = ?', [userId]);
         }
         return this.getUserProfile(userId, 'TECHNICIAN');
     }

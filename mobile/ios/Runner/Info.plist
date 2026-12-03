@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Wedapola uses the camera to capture your NIC and selfie for worker identity verification.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Wedapola uses your location to post jobs at the correct site and find nearby work.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

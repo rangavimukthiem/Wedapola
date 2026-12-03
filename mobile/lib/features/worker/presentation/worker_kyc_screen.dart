@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/providers/app_mode_provider.dart';
 
@@ -12,109 +14,258 @@ class WorkerKycScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _bioCtrl = TextEditingController();
   final _nicCtrl = TextEditingController();
+  final _qualificationsCtrl = TextEditingController();
+  final _referencesCtrl = TextEditingController();
   final _guarantorCtrl = TextEditingController();
   final _guarantorPhoneCtrl = TextEditingController();
+  final _picker = ImagePicker();
+  final Set<int> _selectedCategoryIds = {};
+  final Set<String> _uploadedDocuments = {};
+  List<Map<String, dynamic>> _categories = [];
+  String? _categoryError;
   double _radiusKm = 15;
-  bool _nicFrontDone = false;
-  bool _selfieDone = false;
+  bool _loadingCategories = true;
   bool _saving = false;
+  String? _uploadingDocument;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCategories();
+  }
 
   @override
   void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _bioCtrl.dispose();
     _nicCtrl.dispose();
+    _qualificationsCtrl.dispose();
+    _referencesCtrl.dispose();
     _guarantorCtrl.dispose();
     _guarantorPhoneCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _loadCategories() async {
+    try {
+      final response = await ref.read(dioProvider).get('/categories');
+      if (response.data is! List) {
+        throw const FormatException('The categories response was invalid');
+      }
+      if (!mounted) return;
+      setState(() {
+        _categories = (response.data as List)
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+        _loadingCategories = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _categoryError = error.toString();
+        _loadingCategories = false;
+      });
+    }
+  }
+
+  Future<void> _captureAndUpload(String docType, String label, CameraDevice camera) async {
+    if (_uploadingDocument != null) return;
+    setState(() => _uploadingDocument = docType);
+    try {
+      final image = await _picker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: camera,
+        imageQuality: 85,
+        maxWidth: 2000,
+        maxHeight: 2000,
+      );
+      if (image == null) return;
+
+      final response = await ref.read(dioProvider).post(
+        '/kyc/upload',
+        data: FormData.fromMap({
+          'docType': docType,
+          'file': await MultipartFile.fromFile(image.path, filename: image.name),
+        }),
+      );
+      if (response.statusCode != 200) {
+        throw Exception('The server did not accept the $label image');
+      }
+      if (!mounted) return;
+      setState(() => _uploadedDocuments.add(docType));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$label uploaded securely')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not upload $label: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadingDocument = null);
+    }
+  }
+
+  Widget _documentTile(String docType, String label, IconData icon, CameraDevice camera) {
+    final uploaded = _uploadedDocuments.contains(docType);
+    final uploading = _uploadingDocument == docType;
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          uploaded ? Icons.check_circle : icon,
+          color: uploaded ? Colors.green : Colors.blue,
+        ),
+        title: Text(label),
+        subtitle: Text(uploading ? 'Uploading securely…' : uploaded ? 'Captured and uploaded' : 'Capture using camera'),
+        trailing: uploading
+            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.camera_alt_outlined),
+        onTap: _uploadingDocument == null
+            ? () => _captureAndUpload(docType, label, camera)
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _submit() async {
+    final nic = _nicCtrl.text.trim();
+    if (!RegExp(r'^([0-9]{9}[vVxX]|[0-9]{12})$').hasMatch(nic)) {
+      _showMessage('Enter a valid Sri Lankan NIC number');
+      return;
+    }
+    if (_selectedCategoryIds.isEmpty) {
+      _showMessage('Select at least one worker skill');
+      return;
+    }
+    final referenceLinks = _referencesCtrl.text
+        .split(RegExp(r'[\r\n,]+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList();
+    if (referenceLinks.any((value) => !value.startsWith('https://'))) {
+      _showMessage('Reference links must start with https://');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await ref.read(dioProvider).put('/kyc/details', data: {
+        'name': _nameCtrl.text.trim(),
+        'phone': _phoneCtrl.text.trim(),
+        'bio': _bioCtrl.text.trim(),
+        'nicNumber': nic,
+        'qualifications': _qualificationsCtrl.text.trim(),
+        'referenceLinks': referenceLinks,
+        'categoryIds': _selectedCategoryIds.toList(),
+        'serviceRadius': _radiusKm.round(),
+        'guarantorName': _guarantorCtrl.text.trim(),
+        'guarantorPhone': _guarantorPhoneCtrl.text.trim(),
+      });
+      await ref.read(appModeProvider.notifier).setWorkerKycStatus('PENDING');
+      if (mounted) {
+        _showMessage('KYC submitted. Your profile is pending admin review.');
+        context.pop();
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not submit KYC: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Fast-Track Worker KYC')),
+      appBar: AppBar(title: const Text('Worker profile and KYC')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Step 1: Sri Lankan NIC & Guarantor', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Text('Basic worker details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          TextField(controller: _nameCtrl, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Full name')),
+          const SizedBox(height: 10),
+          TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number')),
+          const SizedBox(height: 10),
+          TextField(controller: _bioCtrl, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Worker profile / experience')),
+          const SizedBox(height: 18),
+          const Text('Niche skills', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          if (_loadingCategories) const LinearProgressIndicator(),
+          if (_categoryError != null)
+            Text('Could not load worker skills: $_categoryError', style: const TextStyle(color: Colors.red)),
+          if (!_loadingCategories && _categoryError == null)
+            Wrap(
+              spacing: 8,
+              children: _categories.map((category) {
+                final id = int.tryParse('${category['id']}');
+                if (id == null) return const SizedBox.shrink();
+                return FilterChip(
+                  label: Text('${category['name_en'] ?? 'Skill'}'),
+                  selected: _selectedCategoryIds.contains(id),
+                  onSelected: (selected) => setState(() {
+                    if (selected) {
+                      _selectedCategoryIds.add(id);
+                    } else {
+                      _selectedCategoryIds.remove(id);
+                    }
+                  }),
+                );
+              }).toList(),
+            ),
+          const SizedBox(height: 12),
+          TextField(controller: _qualificationsCtrl, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Qualifications and training')),
           const SizedBox(height: 10),
           TextField(
-            controller: _nicCtrl,
-            decoration: const InputDecoration(labelText: 'NIC Number (e.g. 921234567V or 199212345678)'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _guarantorCtrl,
-            decoration: const InputDecoration(labelText: 'Referee / Guarantor Name (for Trusted Tier)'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _guarantorPhoneCtrl,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Referee Phone (+94...)'),
+            controller: _referencesCtrl,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Reference links (one HTTPS URL per line)',
+              hintText: 'https://example.com/reference',
+            ),
           ),
           const SizedBox(height: 18),
-          const Text('Step 2: Document & Liveness Verification', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Text('Sri Lankan NIC details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
-          ListTile(
-            tileColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            leading: Icon(_nicFrontDone ? Icons.check_circle : Icons.badge_outlined,
-                color: _nicFrontDone ? Colors.green : Colors.blue),
-            title: const Text('NIC Front & Back'),
-            subtitle: Text(_nicFrontDone ? 'Captured & watermarked' : 'Tap to capture'),
-            onTap: () => setState(() => _nicFrontDone = true),
-          ),
+          TextField(controller: _nicCtrl, decoration: const InputDecoration(labelText: 'NIC number (9 digits + V/X or 12 digits)')),
+          const SizedBox(height: 10),
+          TextField(controller: _guarantorCtrl, decoration: const InputDecoration(labelText: 'Referee / guarantor name')),
+          const SizedBox(height: 10),
+          TextField(controller: _guarantorPhoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Referee phone')),
+          const SizedBox(height: 18),
+          const Text('Capture identity documents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Text('Each document is captured with your camera and uploaded privately. Gallery uploads are not used.'),
           const SizedBox(height: 8),
-          ListTile(
-            tileColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            leading: Icon(_selfieDone ? Icons.check_circle : Icons.face_retouching_natural_outlined,
-                color: _selfieDone ? Colors.green : Colors.blue),
-            title: const Text('Live Front-Camera Selfie'),
-            subtitle: Text(_selfieDone ? 'Liveness matched' : 'Tap to verify'),
-            onTap: () => setState(() => _selfieDone = true),
-          ),
+          _documentTile('nic_front', 'NIC front', Icons.badge_outlined, CameraDevice.rear),
+          _documentTile('nic_back', 'NIC back', Icons.badge_outlined, CameraDevice.rear),
+          _documentTile('selfie', 'Selfie', Icons.face_retouching_natural_outlined, CameraDevice.front),
           const SizedBox(height: 18),
-          Text('Step 3: Service Radius (${_radiusKm.round()} km)', style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text('Service radius (${_radiusKm.round()} km)', style: const TextStyle(fontWeight: FontWeight.bold)),
           Slider(
             value: _radiusKm,
             min: 5,
             max: 50,
             divisions: 9,
             label: '${_radiusKm.round()} km',
-            onChanged: (v) => setState(() => _radiusKm = v),
+            onChanged: (value) => setState(() => _radiusKm = value),
           ),
           const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: _saving
+            onPressed: _saving ||
+                    _loadingCategories ||
+                    _uploadingDocument != null ||
+                    _uploadedDocuments.length != 3
                 ? null
-                : () async {
-                    final nic = _nicCtrl.text.trim();
-                    if (nic.isEmpty || !RegExp(r'^([0-9]{9}[vVxX]|[0-9]{12})$').hasMatch(nic)) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Enter a valid Sri Lankan NIC number')),
-                      );
-                      return;
-                    }
-                    setState(() => _saving = true);
-                    try {
-                      await ref.read(dioProvider).put('/kyc/details', data: {
-                        'nicNumber': nic,
-                        'guarantorName': _guarantorCtrl.text.trim(),
-                        'guarantorPhone': _guarantorPhoneCtrl.text.trim(),
-                      });
-                    } catch (_) {}
-                    await ref.read(appModeProvider.notifier).setWorkerKycStatus(
-                          _guarantorCtrl.text.trim().isNotEmpty ? 'TRUSTED' : 'BASIC_VERIFIED',
-                        );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('KYC submitted to Admin Queue!')),
-                      );
-                      context.pop();
-                    }
-                  },
-            child: Text(_saving ? 'Submitting...' : 'Submit KYC for Verification'),
+                : _submit,
+            child: Text(_saving ? 'Submitting…' : 'Submit KYC for review'),
           ),
         ],
       ),

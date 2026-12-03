@@ -45,12 +45,21 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.assignment_outlined, size: 64, color: Colors.grey),
+              const Icon(
+                Icons.assignment_outlined,
+                size: 64,
+                color: Colors.grey,
+              ),
               const SizedBox(height: 12),
-              const Text('No active job right now', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const Text(
+                'No active job right now',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 16),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(minimumSize: const Size(200, 44)),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(200, 44),
+                ),
                 onPressed: () => context.go('/'),
                 child: const Text('Back to Home'),
               ),
@@ -92,7 +101,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF0066FF), Color(0xFF0284C7)]),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0066FF), Color(0xFF0284C7)],
+        ),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -103,16 +114,32 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(job.status.label.toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                Text(
+                  job.status.label.toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
                 const SizedBox(height: 2),
-                Text(job.categoryName, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                Text(
+                  job.categoryName,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
               ],
             ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-            child: const Text('Offline Cached', style: TextStyle(color: Colors.white, fontSize: 11)),
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Text(
+              'Offline Cached',
+              style: TextStyle(color: Colors.white, fontSize: 11),
+            ),
           ),
         ],
       ),
@@ -120,7 +147,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   }
 
   Widget _buildDetailsCard(ActiveJob job, bool isWorker) {
-    final contactName = isWorker ? job.clientName : (job.workerName ?? 'Awaiting Worker');
+    final contactName = isWorker
+        ? job.clientName
+        : (job.workerName ?? 'Awaiting Worker');
     final contactPhone = isWorker ? job.clientPhone : (job.workerPhone ?? '');
 
     return Card(
@@ -131,22 +160,33 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(job.description, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+            Text(
+              job.description,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
-                Chip(avatar: const Icon(Icons.location_on_outlined, size: 16), label: Text(job.locationLabel)),
-                if (job.equipmentProvided) const Chip(label: Text('🧰 Equipment Provided')),
+                Chip(
+                  avatar: const Icon(Icons.location_on_outlined, size: 16),
+                  label: Text(job.locationLabel),
+                ),
+                if (job.equipmentProvided)
+                  const Chip(label: Text('🧰 Equipment Provided')),
                 if (job.nearHazard)
                   const Chip(
                     backgroundColor: Color(0xFFFFEBEE),
-                    label: Text('⚠️ Near Power/Roof Hazard', style: TextStyle(color: Colors.red)),
+                    label: Text(
+                      '⚠️ Near Power/Roof Hazard',
+                      style: TextStyle(color: Colors.red),
+                    ),
                   ),
               ],
             ),
-            if (job.status.index >= JobStatus.accepted.index && contactPhone.isNotEmpty) ...[
+            if (job.status.index >= JobStatus.accepted.index &&
+                contactPhone.isNotEmpty) ...[
               const Divider(height: 24),
               Row(
                 children: [
@@ -154,8 +194,20 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(contactName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        Text(contactPhone, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+                        Text(
+                          contactName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                        Text(
+                          contactPhone,
+                          style: const TextStyle(
+                            color: Colors.black54,
+                            fontSize: 13,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -164,18 +216,29 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                     icon: const Icon(Icons.call_rounded),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: contactPhone));
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Copied $contactPhone')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Copied $contactPhone')),
+                      );
                     },
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFF25D366),
+                    ),
                     tooltip: 'WhatsApp',
                     icon: const Icon(Icons.chat_rounded, color: Colors.white),
                     onPressed: () {
-                      Clipboard.setData(ClipboardData(text: 'https://wa.me/${contactPhone.replaceAll("+", "")}'));
+                      Clipboard.setData(
+                        ClipboardData(
+                          text:
+                              'https://wa.me/${contactPhone.replaceAll("+", "")}',
+                        ),
+                      );
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('WhatsApp link copied to clipboard')),
+                        const SnackBar(
+                          content: Text('WhatsApp link copied to clipboard'),
+                        ),
                       );
                     },
                   ),
@@ -194,13 +257,25 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     switch (job.status) {
       case JobStatus.openForQuotes:
         if (isWorker) {
+          if (job.quotes.isEmpty) {
+            return const Card(
+              color: Colors.white,
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Waiting for quotes on this service request.'),
+              ),
+            );
+          }
           return Card(
             color: Colors.white,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  const Text('Client is comparing quotes for this job.', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const Text(
+                    'Client is comparing quotes for this job.',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () => notifier.acceptQuote(job.quotes.first),
@@ -214,12 +289,29 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Incoming Quotes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text(
+              'Incoming Quotes',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 10),
-            ...job.quotes.map((q) => Card(
+            if (job.quotes.isEmpty)
+              const Card(
+                color: Colors.white,
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'Your request is posted. Worker quotes will appear here.',
+                  ),
+                ),
+              )
+            else
+              ...job.quotes.map(
+                (q) => Card(
                   color: Colors.white,
                   margin: const EdgeInsets.only(bottom: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Column(
@@ -228,26 +320,46 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(q.technicianName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                            Text('LKR ${q.total.toStringAsFixed(0)}',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0066FF))),
+                            Text(
+                              q.technicianName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                            Text(
+                              'LKR ${q.total.toStringAsFixed(0)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Color(0xFF0066FF),
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text('★ ${q.rating} • ${q.kycBadge} • ETA: ${q.etaText}',
-                            style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                        Text(
+                          '★ ${q.rating} • ${q.kycBadge} • ETA: ${q.etaText}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black54,
+                          ),
+                        ),
                         const SizedBox(height: 6),
                         Text(q.notes, style: const TextStyle(fontSize: 13)),
                         const SizedBox(height: 10),
                         ElevatedButton(
-                          style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 42)),
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(double.infinity, 42),
+                          ),
                           onPressed: () => notifier.acceptQuote(q),
                           child: const Text('Accept Quote'),
                         ),
                       ],
                     ),
                   ),
-                )),
+                ),
+              ),
           ],
         );
 
@@ -257,22 +369,35 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
         if (!isWorker) {
           return Card(
             color: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  const Text('Share this 4-Digit Start PIN when worker arrives', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const Text(
+                    'Share this 4-Digit Start PIN when worker arrives',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 14,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE3F2FD),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       job.startPin,
-                      style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, letterSpacing: 8, color: Color(0xFF0066FF)),
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 8,
+                        color: Color(0xFF0066FF),
+                      ),
                     ),
                   ),
                 ],
@@ -282,7 +407,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
         }
         return Card(
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -301,21 +428,32 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                     label: const Text('Tap "Arrived at Site"'),
                   ),
                 if (job.status == JobStatus.arrived) ...[
-                  const Text('Enter Client 4-Digit Start PIN', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Enter Client 4-Digit Start PIN',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: _pinCtrl,
                     keyboardType: TextInputType.number,
                     maxLength: 4,
-                    decoration: const InputDecoration(hintText: '4-digit PIN (e.g. from Client screen)'),
+                    decoration: const InputDecoration(
+                      hintText: '4-digit PIN (e.g. from Client screen)',
+                    ),
                   ),
                   const SizedBox(height: 8),
                   ElevatedButton(
                     onPressed: () async {
-                      final ok = await notifier.verifyPinAndStart(_pinCtrl.text);
+                      final ok = await notifier.verifyPinAndStart(
+                        _pinCtrl.text,
+                      );
                       if (!ok && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Invalid PIN. Ask client for 4-digit PIN (${job.startPin})')),
+                          SnackBar(
+                            content: Text(
+                              'Invalid PIN. Ask client for 4-digit PIN (${job.startPin})',
+                            ),
+                          ),
                         );
                       }
                     },
@@ -330,7 +468,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       case JobStatus.inProgress:
         return Card(
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -347,33 +487,48 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Text('Agreed Base Quote: LKR ${job.baseQuoteTotal.toStringAsFixed(0)}'),
-                Text('Approved Extras: LKR ${job.approvedExtraCost.toStringAsFixed(0)}'),
+                Text(
+                  'Agreed Base Quote: LKR ${job.baseQuoteTotal.toStringAsFixed(0)}',
+                ),
+                Text(
+                  'Approved Extras: LKR ${job.approvedExtraCost.toStringAsFixed(0)}',
+                ),
                 if (job.pendingExtraCost > 0 && !isWorker) ...[
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: const Color(0xFFFFF8E1), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Extra Material Request: LKR ${job.pendingExtraCost.toStringAsFixed(0)}',
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
-                        Text(job.pendingExtraReason ?? 'Additional parts needed'),
+                        Text(
+                          'Extra Material Request: LKR ${job.pendingExtraCost.toStringAsFixed(0)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          job.pendingExtraReason ?? 'Additional parts needed',
+                        ),
                         const SizedBox(height: 8),
                         Row(
                           children: [
                             Expanded(
                               child: OutlinedButton(
-                                onPressed: () => notifier.approveExtraCost(false),
+                                onPressed: () =>
+                                    notifier.approveExtraCost(false),
                                 child: const Text('Decline'),
                               ),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(minimumSize: const Size(0, 40)),
-                                onPressed: () => notifier.approveExtraCost(true),
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(0, 40),
+                                ),
+                                onPressed: () =>
+                                    notifier.approveExtraCost(true),
                                 child: const Text('Approve Extra'),
                               ),
                             ),
@@ -386,7 +541,10 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                 if (isWorker) ...[
                   const SizedBox(height: 14),
                   OutlinedButton.icon(
-                    onPressed: () => notifier.requestExtraCost(850, 'Replacement capacitor / wiring fuse'),
+                    onPressed: () => notifier.requestExtraCost(
+                      850,
+                      'Replacement capacitor / wiring fuse',
+                    ),
                     icon: const Icon(Icons.add_circle_outline),
                     label: const Text('Request Extra Parts Cost (+LKR 850)'),
                   ),
@@ -394,7 +552,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                   ElevatedButton.icon(
                     onPressed: () => notifier.markAfterPhotoAndComplete(),
                     icon: const Icon(Icons.camera_alt_rounded),
-                    label: const Text('Upload After-Work Photo & Mark Completed'),
+                    label: const Text(
+                      'Upload After-Work Photo & Mark Completed',
+                    ),
                   ),
                 ],
               ],
@@ -405,21 +565,36 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       case JobStatus.pendingPayment:
         return Card(
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Final Bill Summary', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const Text(
+                  'Final Bill Summary',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
-                Text('Total Payable: LKR ${job.finalBillTotal.toStringAsFixed(0)}',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF0066FF))),
+                Text(
+                  'Total Payable: LKR ${job.finalBillTotal.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0066FF),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 ElevatedButton.icon(
                   onPressed: () => notifier.confirmPayment(),
                   icon: const Icon(Icons.payments_rounded),
-                  label: Text(isWorker ? 'Confirm Cash / LankaQR Received' : 'Pay Cash or LankaQR & Confirm'),
+                  label: Text(
+                    isWorker
+                        ? 'Confirm Cash / LankaQR Received'
+                        : 'Pay Cash or LankaQR & Confirm',
+                  ),
                 ),
               ],
             ),
@@ -430,15 +605,22 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       case JobStatus.reviewed:
         return Card(
           color: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isWorker ? 'Rate Client (2-Way Feedback)' : '15-Second Rating & Behavior Tags',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  isWorker
+                      ? 'Rate Client (2-Way Feedback)'
+                      : '15-Second Rating & Behavior Tags',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -447,7 +629,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                     5,
                     (i) => IconButton(
                       icon: Icon(
-                        i < _selectedStars ? Icons.star_rounded : Icons.star_outline_rounded,
+                        i < _selectedStars
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
                         color: Colors.amber,
                         size: 36,
                       ),
@@ -482,7 +666,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                     await notifier.submitReview(isClient: !isWorker);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Thank you! Review saved.')),
+                        const SnackBar(
+                          content: Text('Thank you! Review saved.'),
+                        ),
                       );
                     }
                   },

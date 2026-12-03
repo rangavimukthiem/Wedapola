@@ -25,6 +25,27 @@ const DOC_COLUMN_MAP: Record<DocType, string> = {
 };
 
 export class KycController {
+    async getStatus(req: AuthRequest, res: Response): Promise<void> {
+        try {
+            const [rows]: any = await pool.execute(
+                `SELECT verification_status, kyc_rejection_reason, kyc_submitted_at,
+                        nic_front_key IS NOT NULL AS has_nic_front,
+                        nic_back_key IS NOT NULL AS has_nic_back,
+                        selfie_key IS NOT NULL AS has_selfie
+                 FROM technician_profiles WHERE user_id = ? LIMIT 1`,
+                [req.user!.userId]
+            );
+            if (rows.length === 0) {
+                res.status(404).json({ error: 'Worker profile not found' });
+                return;
+            }
+            res.status(200).json(rows[0]);
+        } catch (error) {
+            console.error('KYC status error:', error);
+            res.status(500).json({ error: 'Failed to load KYC status' });
+        }
+    }
+
     async uploadDocument(req: AuthRequest, res: Response): Promise<void> {
         try {
             const userId = req.user!.userId;
@@ -38,6 +59,16 @@ export class KycController {
 
             if (!docType || !ALLOWED_DOC_TYPES.includes(docType)) {
                 res.status(400).json({ error: `docType must be one of: ${ALLOWED_DOC_TYPES.join(', ')}` });
+                return;
+            }
+
+            const isIdentityImage = ['nic_front', 'nic_back', 'selfie'].includes(docType);
+            if (isIdentityImage && !['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+                res.status(400).json({ error: 'NIC and selfie documents must be JPEG, PNG, or WebP images captured by the app' });
+                return;
+            }
+            if (!isIdentityImage && !['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.mimetype)) {
+                res.status(400).json({ error: 'Unsupported document format' });
                 return;
             }
 
@@ -62,12 +93,17 @@ export class KycController {
             const col = DOC_COLUMN_MAP[docType];
             if (docType === 'police_report') {
                 await pool.execute(
-                    `UPDATE technician_profiles SET ${col} = ?, police_report_status = 'RECEIPT_SUBMITTED' WHERE id = ?`,
+                    `UPDATE technician_profiles
+                     SET ${col} = ?, police_report_status = 'RECEIPT_SUBMITTED',
+                         verification_status = 'PENDING', kyc_submitted_at = NULL
+                     WHERE id = ?`,
                     [result.storageKey, techId]
                 );
             } else {
                 await pool.execute(
-                    `UPDATE technician_profiles SET ${col} = ? WHERE id = ?`,
+                    `UPDATE technician_profiles
+                     SET ${col} = ?, verification_status = 'PENDING', kyc_submitted_at = NULL
+                     WHERE id = ?`,
                     [result.storageKey, techId]
                 );
             }
@@ -84,28 +120,150 @@ export class KycController {
     }
 
     async submitKycDetails(req: AuthRequest, res: Response): Promise<void> {
+        let connection;
         try {
             const userId = req.user!.userId;
-            const { nicNumber, guarantorName, guarantorPhone } = req.body;
+            const {
+                name,
+                phone,
+                bio,
+                nicNumber,
+                qualifications,
+                referenceLinks = [],
+                categoryIds,
+                serviceRadius = 15,
+                guarantorName,
+                guarantorPhone
+            } = req.body;
+            const normalizedNic = typeof nicNumber === 'string' ? nicNumber.trim() : '';
 
-            if (nicNumber && !/^([0-9]{9}[vVxX]|[0-9]{12})$/.test(nicNumber.trim())) {
+            if (![name, phone, bio, qualifications].every((value) => typeof value === 'string' && value.trim())) {
+                res.status(400).json({ error: 'Name, phone, worker bio, and qualifications are required' });
+                return;
+            }
+            if (!/^([0-9]{9}[vVxX]|[0-9]{12})$/.test(normalizedNic)) {
                 res.status(400).json({ error: 'Invalid Sri Lankan NIC format (expected 9 digits + V/X or 12 digits)' });
                 return;
             }
+            if (!/^[+0-9()\-\s]{7,20}$/.test(phone.trim())) {
+                res.status(400).json({ error: 'Enter a valid phone number' });
+                return;
+            }
+            if (name.trim().length > 255 || bio.trim().length > 5000 || qualifications.trim().length > 5000) {
+                res.status(400).json({ error: 'Worker profile fields exceed the allowed length' });
+                return;
+            }
+            if (!Number.isInteger(Number(serviceRadius)) || Number(serviceRadius) < 5 || Number(serviceRadius) > 50) {
+                res.status(400).json({ error: 'Service radius must be between 5 and 50 km' });
+                return;
+            }
+            if (!Array.isArray(categoryIds) || categoryIds.length === 0 || categoryIds.length > 10) {
+                res.status(400).json({ error: 'Select between 1 and 10 worker skills' });
+                return;
+            }
+            const normalizedCategoryIds = [...new Set(categoryIds.map(Number))];
+            if (normalizedCategoryIds.some((id) => !Number.isInteger(id) || id < 1)) {
+                res.status(400).json({ error: 'Worker skill IDs are invalid' });
+                return;
+            }
+            if (!Array.isArray(referenceLinks) || referenceLinks.length > 5 || referenceLinks.some((link) => {
+                if (typeof link !== 'string' || link.length > 500) return true;
+                try {
+                    return new URL(link.trim()).protocol !== 'https:';
+                } catch {
+                    return true;
+                }
+            })) {
+                res.status(400).json({ error: 'Reference links must be valid HTTPS URLs (up to 5)' });
+                return;
+            }
 
-            await pool.execute(
-                `UPDATE technician_profiles
-                 SET nic_number = COALESCE(?, nic_number),
-                     guarantor_name = COALESCE(?, guarantor_name),
-                     guarantor_phone = COALESCE(?, guarantor_phone)
-                 WHERE user_id = ?`,
-                [nicNumber?.trim() || null, guarantorName?.trim() || null, guarantorPhone?.trim() || null, userId]
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            const [profileRows]: any = await connection.execute(
+                `SELECT id, nic_front_key, nic_back_key, selfie_key
+                 FROM technician_profiles WHERE user_id = ? FOR UPDATE`,
+                [userId]
             );
+            if (profileRows.length === 0) {
+                await connection.rollback();
+                res.status(404).json({ error: 'Worker profile not found' });
+                return;
+            }
+            const profile = profileRows[0];
+            if (!profile.nic_front_key || !profile.nic_back_key || !profile.selfie_key) {
+                await connection.rollback();
+                res.status(400).json({ error: 'Upload your NIC front, NIC back, and selfie images before submitting KYC' });
+                return;
+            }
+            const [documentRows]: any = await connection.execute(
+                `SELECT COUNT(DISTINCT storage_key) AS count
+                 FROM storage_files
+                 WHERE owner_id = ? AND visibility = 'PRIVATE'
+                   AND (
+                       (storage_key = ? AND entity_type = 'kyc_nic_front') OR
+                       (storage_key = ? AND entity_type = 'kyc_nic_back') OR
+                       (storage_key = ? AND entity_type = 'kyc_selfie')
+                   )`,
+                [userId, profile.nic_front_key, profile.nic_back_key, profile.selfie_key]
+            );
+            if (documentRows[0].count !== 3) {
+                await connection.rollback();
+                res.status(400).json({ error: 'One or more identity documents are unavailable; upload them again' });
+                return;
+            }
 
-            res.status(200).json({ success: true, message: 'KYC details saved' });
+            const placeholders = normalizedCategoryIds.map(() => '?').join(', ');
+            const [categories]: any = await connection.execute(
+                `SELECT id FROM service_categories WHERE id IN (${placeholders})`,
+                normalizedCategoryIds
+            );
+            if (categories.length !== normalizedCategoryIds.length) {
+                await connection.rollback();
+                res.status(400).json({ error: 'One or more selected worker skills do not exist' });
+                return;
+            }
+
+            await connection.execute(
+                `UPDATE technician_profiles
+                 SET name = ?, phone = ?, bio = ?, nic_number = ?, qualifications = ?,
+                     reference_links = ?, guarantor_name = ?, guarantor_phone = ?, service_radius = ?,
+                     verification_status = 'PENDING', kyc_submitted_at = CURRENT_TIMESTAMP,
+                     kyc_rejection_reason = NULL
+                 WHERE id = ?`,
+                [
+                    name.trim(),
+                    phone.trim(),
+                    bio.trim(),
+                    normalizedNic,
+                    qualifications.trim(),
+                    JSON.stringify(referenceLinks.map((link: string) => link.trim())),
+                    typeof guarantorName === 'string' ? guarantorName.trim() || null : null,
+                    typeof guarantorPhone === 'string' ? guarantorPhone.trim() || null : null,
+                    Number(serviceRadius),
+                    profile.id
+                ]
+            );
+            await connection.execute('DELETE FROM technician_services WHERE technician_id = ?', [profile.id]);
+            for (const categoryId of normalizedCategoryIds) {
+                await connection.execute(
+                    'INSERT INTO technician_services (technician_id, category_id) VALUES (?, ?)',
+                    [profile.id, categoryId]
+                );
+            }
+            await connection.execute(
+                'UPDATE customer_profiles SET name = ?, phone = ? WHERE user_id = ?',
+                [name.trim(), phone.trim(), userId]
+            );
+            await connection.commit();
+
+            res.status(200).json({ success: true, message: 'KYC submitted for admin review', status: 'PENDING' });
         } catch (error: any) {
+            if (connection) await connection.rollback();
             console.error('KYC details error:', error);
             res.status(500).json({ error: 'Failed to save KYC details' });
+        } finally {
+            connection?.release();
         }
     }
 

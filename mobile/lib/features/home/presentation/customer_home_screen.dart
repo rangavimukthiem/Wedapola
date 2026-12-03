@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/widgets/account_avatar_button.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../jobs/data/job_models.dart';
@@ -45,17 +46,25 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Wedapola', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
-            Text('වැඩකට කෙනෙක් • කෙනෙකුට වැඩක්', style: TextStyle(fontSize: 11, color: Colors.white70)),
+            Text(
+              'Wedapola',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+            ),
+            Text(
+              'වැඩකට කෙනෙක් • කෙනෙකුට වැඩක්',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
+            ),
           ],
         ),
         centerTitle: false,
         actions: [
+          if (authState is AuthAuthenticated) const AccountAvatarButton(),
           PopupMenuButton<AppLanguage>(
             tooltip: 'Language',
             icon: const Icon(Icons.translate_rounded),
             initialValue: mode.language,
-            onSelected: (lang) => ref.read(appModeProvider.notifier).setLanguage(lang),
+            onSelected: (lang) =>
+                ref.read(appModeProvider.notifier).setLanguage(lang),
             itemBuilder: (_) => AppLanguage.values
                 .map((l) => PopupMenuItem(value: l, child: Text(l.label)))
                 .toList(),
@@ -63,11 +72,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           TextButton.icon(
             onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
             icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-            label: const Text('Worker Mode', style: TextStyle(color: Colors.white, fontSize: 12)),
+            label: const Text(
+              'Worker Mode',
+              style: TextStyle(color: Colors.white, fontSize: 12),
+            ),
           ),
           IconButton(
             tooltip: authState is AuthAuthenticated ? 'Sign Out' : 'Sign In',
-            icon: Icon(authState is AuthAuthenticated ? Icons.logout_rounded : Icons.login_rounded),
+            icon: Icon(
+              authState is AuthAuthenticated
+                  ? Icons.logout_rounded
+                  : Icons.login_rounded,
+            ),
             onPressed: () {
               ref.read(authStateProvider.notifier).logout();
             },
@@ -87,11 +103,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Card(
                     color: const Color(0xFFE3F2FD),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                     child: ListTile(
-                      leading: const Icon(Icons.engineering_rounded, color: Color(0xFF0066FF)),
-                      title: Text('Active Job #${activeJob.id} • ${activeJob.status.label}',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      leading: const Icon(
+                        Icons.engineering_rounded,
+                        color: Color(0xFF0066FF),
+                      ),
+                      title: Text(
+                        'Active Job #${activeJob.id} • ${activeJob.status.label}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                       subtitle: Text(activeJob.categoryName),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => context.push('/active-job'),
@@ -116,12 +139,16 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                 icon: const Icon(Icons.clear_rounded),
                                 onPressed: () {
                                   _searchController.clear();
-                                  ref.read(searchQueryProvider.notifier).setQuery('');
+                                  ref
+                                      .read(searchQueryProvider.notifier)
+                                      .setQuery('');
                                   setState(() {});
                                 },
                               )
                             : null,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                        ),
                         filled: true,
                         fillColor: const Color(0xFFF1F5F9),
                         border: OutlineInputBorder(
@@ -148,7 +175,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                               return ChoiceChip(
                                 label: const Text('All Services'),
                                 selected: isSelected,
-                                onSelected: (_) => ref.read(selectedCategoryProvider.notifier).select(null),
+                                onSelected: (_) => ref
+                                    .read(selectedCategoryProvider.notifier)
+                                    .select(null),
                               );
                             }
                             final cat = cats[index - 1];
@@ -157,12 +186,15 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                               label: Text(cat.nameEn),
                               selected: isSelected,
                               onSelected: (_) {
-                                ref.read(selectedCategoryProvider.notifier).select(isSelected ? null : cat.id);
+                                ref
+                                    .read(selectedCategoryProvider.notifier)
+                                    .select(isSelected ? null : cat.id);
                               },
                             );
                           },
                         ),
-                        loading: () => const Center(child: LinearProgressIndicator()),
+                        loading: () =>
+                            const Center(child: LinearProgressIndicator()),
                         error: (_, __) => const SizedBox.shrink(),
                       ),
                     ),
@@ -181,11 +213,24 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.engineering_outlined, size: 56, color: Colors.grey),
+                            Icon(
+                              Icons.engineering_outlined,
+                              size: 56,
+                              color: Colors.grey,
+                            ),
                             SizedBox(height: 12),
-                            Text('No available workers found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                            Text(
+                              'No available workers found',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                             SizedBox(height: 4),
-                            Text('Try clearing your search or selecting another category.', style: TextStyle(color: Colors.grey)),
+                            Text(
+                              'Try clearing your search or selecting another category.',
+                              style: TextStyle(color: Colors.grey),
+                            ),
                           ],
                         ),
                       ),
@@ -196,7 +241,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
                     itemBuilder: (context, index) => _WorkerCard(
                       worker: workers[index],
-                      onInquire: () => _openInquirySheet(context, workers[index], selectedCat),
+                      onInquire: () => _openInquirySheet(
+                        context,
+                        workers[index],
+                        selectedCat,
+                      ),
                     ),
                   );
                 },
@@ -216,7 +265,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     );
   }
 
-  void _openInquirySheet(BuildContext context, TechnicianItem worker, int? categoryId) {
+  void _openInquirySheet(
+    BuildContext context,
+    TechnicianItem worker,
+    int? categoryId,
+  ) {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final descCtrl = TextEditingController();
@@ -225,35 +278,69 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Request Quote from ${worker.name}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(
+                'Request Quote from ${worker.name}',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const SizedBox(height: 14),
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Your Name')),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Your Name'),
+              ),
               const SizedBox(height: 10),
-              TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number (+94...)')),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Phone Number (+94...)',
+                ),
+              ),
               const SizedBox(height: 10),
-              TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Describe the job')),
+              TextField(
+                controller: descCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Describe the job',
+                ),
+              ),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: submitting
                     ? null
                     : () async {
-                        if (nameCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty || descCtrl.text.trim().isEmpty) {
+                        if (nameCtrl.text.trim().isEmpty ||
+                            phoneCtrl.text.trim().isEmpty ||
+                            descCtrl.text.trim().isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Please fill in all fields')),
+                            const SnackBar(
+                              content: Text('Please fill in all fields'),
+                            ),
                           );
                           return;
                         }
                         setModalState(() => submitting = true);
                         try {
-                          await ref.read(homeRepositoryProvider).submitInquiry(
+                          await ref
+                              .read(homeRepositoryProvider)
+                              .submitInquiry(
                                 customerName: nameCtrl.text.trim(),
                                 customerPhone: phoneCtrl.text.trim(),
                                 description: descCtrl.text.trim(),
@@ -263,20 +350,33 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Inquiry sent! The worker will contact you shortly.')),
+                              const SnackBar(
+                                content: Text(
+                                  'Inquiry sent! The worker will contact you shortly.',
+                                ),
+                              ),
                             );
                           }
                         } catch (e) {
                           setModalState(() => submitting = false);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Failed to send inquiry: $e')),
+                              SnackBar(
+                                content: Text('Failed to send inquiry: $e'),
+                              ),
                             );
                           }
                         }
                       },
                 child: submitting
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
                     : const Text('Send Request'),
               ),
             ],
@@ -298,13 +398,13 @@ class _WorkerCard extends StatelessWidget {
     final badgeColor = worker.verificationStatus == 'PRO'
         ? Colors.green
         : worker.verificationStatus == 'TRUSTED'
-            ? const Color(0xFF0066FF)
-            : Colors.orange;
+        ? const Color(0xFF0066FF)
+        : Colors.orange;
     final badgeLabel = worker.verificationStatus == 'PRO'
         ? 'PRO VERIFIED'
         : worker.verificationStatus == 'TRUSTED'
-            ? 'TRUSTED'
-            : 'VERIFIED';
+        ? 'TRUSTED'
+        : 'VERIFIED';
 
     return Card(
       elevation: 1,
@@ -319,10 +419,16 @@ class _WorkerCard extends StatelessWidget {
               children: [
                 CircleAvatar(
                   radius: 24,
-                  backgroundColor: const Color(0xFF0066FF).withValues(alpha: 0.12),
+                  backgroundColor: const Color(
+                    0xFF0066FF,
+                  ).withValues(alpha: 0.12),
                   child: Text(
                     worker.name.isNotEmpty ? worker.name[0].toUpperCase() : 'W',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0066FF)),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                      color: Color(0xFF0066FF),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -330,26 +436,44 @@ class _WorkerCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(worker.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Text(
+                        worker.name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: badgeColor.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
                               badgeLabel,
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeColor),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: badgeColor,
+                              ),
                             ),
                           ),
                           if (worker.distance != null)
-                            Text('${worker.distance!.toStringAsFixed(1)} km away',
-                                style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                            Text(
+                              '${worker.distance!.toStringAsFixed(1)} km away',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.black54,
+                              ),
+                            ),
                         ],
                       ),
                     ],
@@ -360,19 +484,37 @@ class _WorkerCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.star_rounded, color: Colors.amber, size: 18),
+                        const Icon(
+                          Icons.star_rounded,
+                          color: Colors.amber,
+                          size: 18,
+                        ),
                         const SizedBox(width: 2),
-                        Text(worker.rating.toStringAsFixed(1), style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                          worker.rating.toStringAsFixed(1),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
                       ],
                     ),
-                    Text('${worker.completedJobsCount} jobs', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                    Text(
+                      '${worker.completedJobsCount} jobs',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
                   ],
                 ),
               ],
             ),
             if (worker.bio.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text(worker.bio, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black87, fontSize: 13)),
+              Text(
+                worker.bio,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.black87, fontSize: 13),
+              ),
             ],
             if (worker.categoryNames.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -380,11 +522,25 @@ class _WorkerCard extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: worker.categoryNames
-                    .map((c) => Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(6)),
-                          child: Text(c, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                        ))
+                    .map(
+                      (c) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          c,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                    )
                     .toList(),
               ),
             ],
@@ -396,19 +552,29 @@ class _WorkerCard extends StatelessWidget {
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: worker.phone));
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Copied ${worker.phone} to clipboard')),
+                        SnackBar(
+                          content: Text('Copied ${worker.phone} to clipboard'),
+                        ),
                       );
                     },
                     icon: const Icon(Icons.phone_outlined, size: 18),
-                    label: Text(worker.phone.isNotEmpty ? worker.phone : 'Contact', overflow: TextOverflow.ellipsis),
+                    label: Text(
+                      worker.phone.isNotEmpty ? worker.phone : 'Contact',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(minimumSize: const Size(0, 42)),
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                    ),
                     onPressed: onInquire,
-                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 18,
+                    ),
                     label: const Text('Request Quote'),
                   ),
                 ),

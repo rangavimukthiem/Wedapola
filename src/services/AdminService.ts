@@ -1,5 +1,6 @@
 import pool from '../config/db';
 import jwt from 'jsonwebtoken';
+import { storageService } from './storage/StorageService';
 
 export class AdminService {
     // In-memory fallback technicians for development mode if DB is in progress
@@ -228,21 +229,148 @@ export class AdminService {
         return list;
     }
 
-    async updateTechnicianStatus(id: number, status: string) {
-        try {
-            await pool.execute(
-                `UPDATE technician_profiles SET verification_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-                [status, id]
-            );
-            return { success: true, message: `Technician status updated to ${status}` };
-        } catch (err) {
-            console.warn('DB update status note:', err);
-            const found = this.devTechnicians.find(t => t.id === id);
-            if (found) {
-                found.verification_status = status;
-            }
-            return { success: true, message: `Status updated to ${status}` };
+    async getKycQueue() {
+        const [rows]: any = await pool.execute(`
+            SELECT t.id, t.name, t.phone, t.nic_number, t.bio, t.qualifications,
+                   t.reference_links, t.created_at, t.kyc_submitted_at,
+                   t.nic_front_key IS NOT NULL AS has_nic_front,
+                   t.nic_back_key IS NOT NULL AS has_nic_back,
+                   t.selfie_key IS NOT NULL AS has_selfie,
+                   COALESCE((
+                       SELECT GROUP_CONCAT(sc.name_en SEPARATOR ', ')
+                       FROM technician_services ts
+                       JOIN service_categories sc ON sc.id = ts.category_id
+                       WHERE ts.technician_id = t.id
+                   ), '') AS categories
+            FROM technician_profiles t
+            WHERE t.verification_status = 'PENDING' AND t.kyc_submitted_at IS NOT NULL
+            ORDER BY t.kyc_submitted_at ASC
+        `);
+        return rows;
+    }
+
+    async getKycDocument(technicianId: number, docType: string) {
+        const columns: Record<string, string> = {
+            nic_front: 'nic_front_key',
+            nic_back: 'nic_back_key',
+            selfie: 'selfie_key',
+            address_proof: 'address_proof_key',
+            nvq_cert: 'nvq_cert_key',
+            police_report: 'police_report_key'
+        };
+        const column = columns[docType];
+        if (!column) throw new Error('Unsupported KYC document type');
+
+        const [rows]: any = await pool.execute(
+            `SELECT sf.storage_key, sf.storage_provider, sf.storage_bucket, sf.mime_type
+             FROM technician_profiles t
+             JOIN storage_files sf
+               ON sf.storage_key = t.${column}
+              AND sf.owner_id = t.user_id
+              AND sf.entity_type = ?
+              AND sf.visibility = 'PRIVATE'
+             WHERE t.id = ?`,
+            [`kyc_${docType}`, technicianId]
+        );
+        if (rows.length === 0) throw new Error('KYC document not found');
+
+        const document = rows[0];
+        return {
+            buffer: await storageService.readPrivateFile(
+                document.storage_key,
+                document.storage_provider,
+                document.storage_bucket
+            ),
+            mimeType: document.mime_type || 'application/octet-stream'
+        };
+    }
+
+    async reviewKyc(technicianId: number, decision: 'approve' | 'reject', reason?: string) {
+        const [rows]: any = await pool.execute(
+            `SELECT id, user_id, nic_front_key, nic_back_key, selfie_key, kyc_submitted_at,
+                    (SELECT COUNT(*) FROM technician_services WHERE technician_id = technician_profiles.id) AS skill_count
+             FROM technician_profiles
+             WHERE id = ? AND verification_status = 'PENDING'`,
+            [technicianId]
+        );
+        if (rows.length === 0 || !rows[0].kyc_submitted_at) {
+            throw new Error('KYC application is not pending review');
         }
+
+        if (decision === 'approve' && (
+            !rows[0].nic_front_key || !rows[0].nic_back_key || !rows[0].selfie_key || rows[0].skill_count < 1
+        )) {
+            throw new Error('Required NIC, selfie, and worker skill details must be submitted');
+        }
+        if (decision === 'approve') {
+            const [documents]: any = await pool.execute(
+                `SELECT COUNT(DISTINCT storage_key) AS count
+                 FROM storage_files
+                 WHERE owner_id = ? AND visibility = 'PRIVATE'
+                   AND (
+                       (storage_key = ? AND entity_type = 'kyc_nic_front') OR
+                       (storage_key = ? AND entity_type = 'kyc_nic_back') OR
+                       (storage_key = ? AND entity_type = 'kyc_selfie')
+                   )`,
+                [rows[0].user_id, rows[0].nic_front_key, rows[0].nic_back_key, rows[0].selfie_key]
+            );
+            if (documents[0].count !== 3) {
+                throw new Error('One or more identity documents are unavailable');
+            }
+        }
+        if (decision === 'reject' && !reason?.trim()) {
+            throw new Error('A rejection reason is required');
+        }
+
+        const status = decision === 'approve' ? 'BASIC_VERIFIED' : 'REJECTED';
+        const [result]: any = await pool.execute(
+            `UPDATE technician_profiles
+             SET verification_status = ?, kyc_rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND verification_status = 'PENDING' AND kyc_submitted_at IS NOT NULL`,
+            [status, decision === 'reject' ? reason!.trim() : null, technicianId]
+        );
+        if (result.affectedRows !== 1) throw new Error('KYC application has already been reviewed');
+        return { success: true, status };
+    }
+
+    async updateTechnicianStatus(id: number, status: string) {
+        const allowedStatuses = ['PENDING', 'BASIC_VERIFIED', 'TRUSTED', 'PRO', 'REJECTED', 'SUSPENDED'];
+        if (!allowedStatuses.includes(status)) {
+            throw new Error('Invalid worker verification status');
+        }
+        if (['BASIC_VERIFIED', 'TRUSTED', 'PRO'].includes(status)) {
+            const [rows]: any = await pool.execute(
+                `SELECT user_id, kyc_submitted_at, nic_front_key, nic_back_key, selfie_key,
+                        (SELECT COUNT(*) FROM technician_services WHERE technician_id = technician_profiles.id) AS skill_count
+                 FROM technician_profiles WHERE id = ?`,
+                [id]
+            );
+            if (rows.length === 0 || !rows[0].kyc_submitted_at || !rows[0].nic_front_key || !rows[0].nic_back_key || !rows[0].selfie_key || rows[0].skill_count < 1) {
+                throw new Error('Worker must submit complete KYC documents before approval');
+            }
+            const [documents]: any = await pool.execute(
+                `SELECT COUNT(DISTINCT storage_key) AS count FROM storage_files
+                 WHERE owner_id = ? AND visibility = 'PRIVATE' AND (
+                     (storage_key = ? AND entity_type = 'kyc_nic_front') OR
+                     (storage_key = ? AND entity_type = 'kyc_nic_back') OR
+                     (storage_key = ? AND entity_type = 'kyc_selfie')
+                 )`,
+                [rows[0].user_id, rows[0].nic_front_key, rows[0].nic_back_key, rows[0].selfie_key]
+            );
+            if (documents[0].count !== 3) {
+                throw new Error('Worker identity documents are unavailable');
+            }
+        }
+        const [existing]: any = await pool.execute(
+            'SELECT id FROM technician_profiles WHERE id = ?',
+            [id]
+        );
+        if (existing.length === 0) throw new Error('Worker profile not found');
+        await pool.execute(
+            `UPDATE technician_profiles SET verification_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [status, id]
+        );
+        return { success: true, message: `Technician status updated to ${status}` };
     }
 
     async createTechnician(data: {
@@ -250,7 +378,6 @@ export class AdminService {
         phone: string;
         nicNumber?: string;
         bio?: string;
-        verificationStatus?: string;
         categoryId?: number;
         latitude?: number;
         longitude?: number;
@@ -261,10 +388,15 @@ export class AdminService {
             const email = `tech_${Date.now()}@wedapola.local`;
             
             const [userResult]: any = await pool.execute(
-                `INSERT INTO users (google_user_id, email, phone, role) VALUES (?, ?, ?, 'TECHNICIAN')`,
+                `INSERT INTO users (google_user_id, email, phone, role) VALUES (?, ?, ?, 'USER')`,
                 [googleId, email, data.phone]
             );
             const userId = userResult.insertId;
+
+            await pool.execute(
+                `INSERT INTO customer_profiles (user_id, name, phone) VALUES (?, ?, ?)`,
+                [userId, data.name, data.phone]
+            );
 
             const [techResult]: any = await pool.execute(
                 `INSERT INTO technician_profiles (user_id, name, phone, nic_number, bio, verification_status, latitude, longitude)
@@ -275,7 +407,7 @@ export class AdminService {
                     data.phone,
                     data.nicNumber || null,
                     data.bio || 'General handyman and technical services.',
-                    data.verificationStatus || 'BASIC_VERIFIED',
+                    'PENDING',
                     data.latitude || 6.9271,
                     data.longitude || 79.8612
                 ]
@@ -300,7 +432,7 @@ export class AdminService {
                 phone: data.phone,
                 nic_number: data.nicNumber || 'N/A',
                 bio: data.bio || 'Skilled technical services provider.',
-                verification_status: data.verificationStatus || 'BASIC_VERIFIED',
+                verification_status: 'PENDING',
                 rating: 5.0,
                 total_reviews: 1,
                 completed_jobs_count: 1,

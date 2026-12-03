@@ -5,6 +5,7 @@ export interface AuthRequest extends Request {
     user?: {
         userId: number;
         role: string;
+        activeRole: 'CUSTOMER' | 'TECHNICIAN';
     };
 }
 
@@ -23,14 +24,30 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
             return;
         }
         
-        req.user = user as any;
+        const decoded = user as { userId: number; role: string };
+        const appMode = req.header('x-app-mode')?.toLowerCase();
+        const activeRole = appMode === 'worker'
+            ? 'TECHNICIAN'
+            : appMode === 'client'
+                ? 'CUSTOMER'
+                : decoded.role === 'TECHNICIAN'
+                    ? 'TECHNICIAN'
+                    : 'CUSTOMER';
+        req.user = { ...decoded, activeRole };
         next();
     });
 };
 
 export const requireRole = (roles: string[]) => {
     return (req: AuthRequest, res: Response, next: NextFunction): void => {
-        if (!req.user || !roles.includes(req.user.role)) {
+        const role = req.user?.role;
+        const isAdminRoute = roles.includes('ADMIN');
+        const isAdmin = role === 'ADMIN';
+        const isOrdinaryUser = role === 'USER' || role === 'CUSTOMER' || role === 'TECHNICIAN';
+        const allowed = isAdminRoute
+            ? isAdmin
+            : isOrdinaryUser && roles.some((required) => required === 'CUSTOMER' || required === 'TECHNICIAN');
+        if (!allowed) {
             res.status(403).json({ error: 'Insufficient permissions' });
             return;
         }

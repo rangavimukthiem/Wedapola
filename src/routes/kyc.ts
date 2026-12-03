@@ -11,6 +11,7 @@ const upload = multer({
 
 router.use(authenticateToken);
 
+router.get('/status', kycController.getStatus.bind(kycController));
 router.post('/upload', upload.single('file'), kycController.uploadDocument.bind(kycController));
 router.put('/details', kycController.submitKycDetails.bind(kycController));
 router.post('/fcm-token', kycController.registerFcmToken.bind(kycController));

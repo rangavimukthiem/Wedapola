@@ -7,13 +7,33 @@ export class JobController {
         try {
             const customerId = req.user!.userId;
             const data = req.body;
-            
-            if (!data.categoryId || !data.description || !data.latitude || !data.longitude) {
-                res.status(400).json({ error: 'Missing required fields' });
+
+            const latitude = Number(data.latitude);
+            const longitude = Number(data.longitude);
+            const hasCoordinates =
+                (typeof data.latitude === 'number' ||
+                    (typeof data.latitude === 'string' && data.latitude.trim() !== '')) &&
+                (typeof data.longitude === 'number' ||
+                    (typeof data.longitude === 'string' && data.longitude.trim() !== ''));
+            if (!Number.isInteger(Number(data.categoryId)) || Number(data.categoryId) < 1 ||
+                typeof data.description !== 'string' || !data.description.trim() ||
+                !hasCoordinates ||
+                !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+                !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+                res.status(400).json({ error: 'A category, description, and valid GPS coordinates are required' });
+                return;
+            }
+            if (typeof data.locationLabel === 'string' && data.locationLabel.trim().length > 255) {
+                res.status(400).json({ error: 'Location label must be 255 characters or fewer' });
                 return;
             }
 
-            const request = await jobService.createRequest(customerId, data);
+            const request = await jobService.createRequest(customerId, {
+                ...data,
+                latitude,
+                longitude,
+                locationLabel: typeof data.locationLabel === 'string' ? data.locationLabel.trim() : null
+            });
             res.status(201).json(request);
         } catch (error: any) {
             res.status(500).json({ error: 'Failed to create request' });
@@ -23,8 +43,21 @@ export class JobController {
     async getRequests(req: AuthRequest, res: Response): Promise<void> {
         try {
             const userId = req.user!.userId;
-            const role = req.user!.role;
-            const requests = await jobService.getRequests(userId, role);
+            const role = req.user!.activeRole;
+            let location: { latitude: number; longitude: number; radiusKm: number } | undefined;
+            if (role === 'TECHNICIAN') {
+                const latitude = Number(req.query.latitude);
+                const longitude = Number(req.query.longitude);
+                const radiusKm = req.query.radius === undefined ? 50 : Number(req.query.radius);
+                if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+                    !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+                    !Number.isFinite(radiusKm) || radiusKm < 1 || radiusKm > 100) {
+                    res.status(400).json({ error: 'Valid latitude, longitude, and radius (1-100 km) are required' });
+                    return;
+                }
+                location = { latitude, longitude, radiusKm };
+            }
+            const requests = await jobService.getRequests(userId, role, location);
             res.status(200).json(requests);
         } catch (error: any) {
             res.status(500).json({ error: 'Failed to fetch requests' });
@@ -58,7 +91,7 @@ export class JobController {
 
     async getJobs(req: AuthRequest, res: Response): Promise<void> {
         try {
-            const jobs = await jobService.getJobs(req.user!.userId, req.user!.role);
+            const jobs = await jobService.getJobs(req.user!.userId, req.user!.activeRole);
             res.status(200).json(jobs);
         } catch (error: any) {
             res.status(500).json({ error: error.message || 'Failed to fetch jobs' });
@@ -73,7 +106,7 @@ export class JobController {
                 res.status(400).json({ error: 'status is required' });
                 return;
             }
-            const result = await jobService.updateJobStatus(jobId, req.user!.userId, req.user!.role, status, { startPin, notes });
+            const result = await jobService.updateJobStatus(jobId, req.user!.userId, req.user!.activeRole, status, { startPin, notes });
             res.status(200).json(result);
         } catch (error: any) {
             res.status(400).json({ error: error.message || 'Failed to update job status' });
@@ -103,7 +136,7 @@ export class JobController {
                 res.status(400).json({ error: 'rating between 1 and 5 is required' });
                 return;
             }
-            const reviewerRole = req.user!.role === 'TECHNICIAN' ? 'TECHNICIAN' : 'CUSTOMER';
+            const reviewerRole = req.user!.activeRole;
             const result = await jobService.submitReview(jobId, req.user!.userId, reviewerRole, {
                 rating: parseInt(rating, 10),
                 behaviorTags,

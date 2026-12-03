@@ -25,13 +25,14 @@ export class JobService {
         const customerId = await this.getCustomerProfileId(userId);
         const query = `
             INSERT INTO service_requests
-            (customer_id, category_id, description, latitude, longitude, urgency, preferred_time, equipment_provided, near_hazard, target_technician_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_id, category_id, description, location_label, latitude, longitude, urgency, preferred_time, equipment_provided, near_hazard, target_technician_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
         const [result]: any = await pool.execute(query, [
             customerId,
             data.categoryId,
             data.description,
+            data.locationLabel || null,
             data.latitude,
             data.longitude,
             data.urgency || 'MEDIUM',
@@ -55,7 +56,11 @@ export class JobService {
         return { id: requestId, ...data };
     }
 
-    async getRequests(userId: number, role: string) {
+    async getRequests(
+        userId: number,
+        role: string,
+        location?: { latitude: number; longitude: number; radiusKm: number }
+    ) {
         if (role === 'CUSTOMER') {
             const customerId = await this.getCustomerProfileId(userId);
             const [rows]: any = await pool.execute(
@@ -68,13 +73,26 @@ export class JobService {
             );
             return rows;
         } else if (role === 'TECHNICIAN') {
+            if (!location) {
+                throw new Error('Current GPS location is required to find nearby jobs');
+            }
             const [rows]: any = await pool.execute(
-                `SELECT sr.*, sc.name_en AS category_name_en, sc.name_si AS category_name_si
+                `SELECT sr.*, sc.name_en AS category_name_en, sc.name_si AS category_name_si,
+                        ROUND(
+                            6371 * ACOS(LEAST(1.0, GREATEST(-1.0,
+                                COS(RADIANS(?)) * COS(RADIANS(sr.latitude)) *
+                                COS(RADIANS(sr.longitude) - RADIANS(?)) +
+                                SIN(RADIANS(?)) * SIN(RADIANS(sr.latitude))
+                            ))),
+                            1
+                        ) AS distance_km
                  FROM service_requests sr
                  JOIN service_categories sc ON sr.category_id = sc.id
                  WHERE sr.status IN ('REQUESTED', 'QUOTED')
-                 ORDER BY sr.created_at DESC
-                 LIMIT 50`
+                 HAVING distance_km <= ?
+                 ORDER BY distance_km ASC, sr.created_at DESC
+                 LIMIT 50`,
+                [location.latitude, location.longitude, location.latitude, location.radiusKm]
             );
             return rows;
         }
@@ -83,6 +101,13 @@ export class JobService {
 
     async submitQuote(userId: number, requestId: number, data: any) {
         const technicianId = await this.getTechnicianProfileId(userId);
+        const [workerRows]: any = await pool.execute(
+            'SELECT verification_status FROM technician_profiles WHERE id = ?',
+            [technicianId]
+        );
+        if (!['BASIC_VERIFIED', 'TRUSTED', 'PRO'].includes(workerRows[0]?.verification_status)) {
+            throw new Error('Worker KYC must be approved before submitting quotes');
+        }
         const laborCost = parseFloat(data.laborCost);
         const materialCost = parseFloat(data.materialCost || 0);
         const total = laborCost + materialCost;

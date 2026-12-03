@@ -1,5 +1,5 @@
 import { StorageProvider, StorageResult, UploadedFile } from './StorageProvider';
-import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -9,10 +9,12 @@ dotenv.config();
 export class S3StorageProvider implements StorageProvider {
     private s3: S3Client;
     private bucketName: string;
+    private kycBucketName?: string;
     private publicDomain: string;
 
     constructor() {
         this.bucketName = process.env.S3_BUCKET_NAME || 'wedapola';
+        this.kycBucketName = process.env.S3_KYC_BUCKET_NAME;
         this.publicDomain = process.env.S3_PUBLIC_DOMAIN || '';
         
         this.s3 = new S3Client({
@@ -26,13 +28,18 @@ export class S3StorageProvider implements StorageProvider {
     }
 
     async upload(file: UploadedFile, entityType: string, entityId: string): Promise<StorageResult> {
+        const isKyc = entityType.startsWith('kyc_');
+        if (isKyc && (!this.kycBucketName || this.kycBucketName === this.bucketName)) {
+            throw new Error('S3_KYC_BUCKET_NAME must be a dedicated private bucket for KYC uploads');
+        }
         const ext = path.extname(file.originalname);
         const fileName = `${crypto.randomUUID()}${ext}`;
         // e.g. "technicians/123/uuid.jpg"
         const storageKey = `${entityType}/${entityId}/${fileName}`;
+        const bucketName = isKyc ? this.kycBucketName! : this.bucketName;
 
         const command = new PutObjectCommand({
-            Bucket: this.bucketName,
+            Bucket: bucketName,
             Key: storageKey,
             Body: file.buffer,
             ContentType: file.mimetype,
@@ -42,14 +49,16 @@ export class S3StorageProvider implements StorageProvider {
 
         return {
             storageKey,
-            url: this.getUrl(storageKey, 'PUBLIC')
+            url: this.getUrl(storageKey, 'PUBLIC'),
+            storageProvider: 's3',
+            storageBucket: bucketName
         };
     }
 
-    async delete(storageKey: string): Promise<boolean> {
+    async delete(storageKey: string, storageBucket?: string | null): Promise<boolean> {
         try {
             const command = new DeleteObjectCommand({
-                Bucket: this.bucketName,
+                Bucket: this.bucketForKey(storageKey, storageBucket),
                 Key: storageKey,
             });
             await this.s3.send(command);
@@ -79,10 +88,10 @@ export class S3StorageProvider implements StorageProvider {
         return `${process.env.S3_ENDPOINT}/${this.bucketName}/${storageKey}`;
     }
 
-    async exists(storageKey: string): Promise<boolean> {
+    async exists(storageKey: string, storageBucket?: string | null): Promise<boolean> {
         try {
             const command = new HeadObjectCommand({
-                Bucket: this.bucketName,
+                Bucket: this.bucketForKey(storageKey, storageBucket),
                 Key: storageKey,
             });
             await this.s3.send(command);
@@ -93,5 +102,23 @@ export class S3StorageProvider implements StorageProvider {
             }
             throw error;
         }
+    }
+
+    async read(storageKey: string, storageBucket?: string | null): Promise<Buffer> {
+        const response = await this.s3.send(new GetObjectCommand({
+            Bucket: this.bucketForKey(storageKey, storageBucket),
+            Key: storageKey,
+        }));
+        if (!response.Body) {
+            throw new Error('Stored object has no body');
+        }
+        return Buffer.from(await response.Body.transformToByteArray());
+    }
+
+    private bucketForKey(storageKey: string, storageBucket?: string | null): string {
+        if (storageBucket) return storageBucket;
+        return storageKey.split('/')[0].startsWith('kyc_')
+            ? this.kycBucketName || this.bucketName
+            : this.bucketName;
     }
 }

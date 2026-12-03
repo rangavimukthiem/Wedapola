@@ -32,7 +32,7 @@ class AppModeState {
     this.language = AppLanguage.en,
     this.onboardingDone = false,
     this.workerAvailable = true,
-    this.workerKycStatus = 'BASIC_VERIFIED',
+    this.workerKycStatus = 'PENDING',
   });
 
   AppModeState copyWith({
@@ -74,7 +74,7 @@ class AppModeNotifier extends Notifier<AppModeState> {
       final langStr = prefs.getString(_langKey);
       final onboard = prefs.getBool(_onboardKey) ?? false;
       final avail = prefs.getBool(_availKey) ?? true;
-      final kyc = prefs.getString(_kycKey) ?? 'BASIC_VERIFIED';
+      final kyc = prefs.getString(_kycKey) ?? 'PENDING';
 
       state = state.copyWith(
         role: roleStr == 'worker' ? AppRole.worker : AppRole.client,

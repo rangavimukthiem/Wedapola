@@ -209,8 +209,8 @@
           </div>
           <div class="tbl-wrap"><div class="tbl-scroll">
             <table>
-              <thead><tr><th>Worker</th><th>Phone</th><th>NIC</th><th>Police Report</th><th>Applied</th><th>Actions</th></tr></thead>
-              <tbody id="kycTable"><tr><td colspan="6" style="text-align:center;padding:40px"><div class="spinner"></div></td></tr></tbody>
+              <thead><tr><th>Worker</th><th>Phone</th><th>NIC</th><th>Skills / Qualifications</th><th>Documents</th><th>Submitted</th><th>Actions</th></tr></thead>
+              <tbody id="kycTable"><tr><td colspan="7" style="text-align:center;padding:40px"><div class="spinner"></div></td></tr></tbody>
             </table>
           </div></div>
         </div>
@@ -241,17 +241,7 @@
         <div class="form-group"><label>Full Name *</label><input type="text" id="aw-name" placeholder="e.g. Sunil Perera" /></div>
         <div class="form-group"><label>Phone *</label><input type="tel" id="aw-phone" placeholder="+94771234567" /></div>
       </div>
-      <div class="form-row">
-        <div class="form-group"><label>NIC Number</label><input type="text" id="aw-nic" placeholder="821234567V" /></div>
-        <div class="form-group"><label>Verification Status</label>
-          <select id="aw-status">
-            <option value="BASIC_VERIFIED">Basic Verified</option>
-            <option value="TRUSTED">Trusted</option>
-            <option value="PRO">PRO</option>
-            <option value="PENDING">Pending Review</option>
-          </select>
-        </div>
-      </div>
+      <div class="form-group"><label>NIC Number</label><input type="text" id="aw-nic" placeholder="821234567V" /></div>
       <div class="form-row">
         <div class="form-group"><label>Latitude (default: Colombo)</label><input type="number" id="aw-lat" placeholder="6.9271" step="0.0001" /></div>
         <div class="form-group"><label>Longitude</label><input type="number" id="aw-lon" placeholder="79.8612" step="0.0001" /></div>
@@ -357,30 +347,62 @@
   }
 
   async function loadKyc() {
-    document.getElementById('kycTable').innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px"><div class="spinner"></div></td></tr>';
+    document.getElementById('kycTable').innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px"><div class="spinner"></div></td></tr>';
     try {
-      const r = await af('/api/admin/technicians?status=PENDING'); const list = await r.json();
+      const r = await af('/api/admin/kyc'); const list = await r.json();
       const tbody = document.getElementById('kycTable');
-      if(!list||list.length===0){tbody.innerHTML='<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--muted)">🎉 No pending KYC applications.</td></tr>';return;}
+      if(!r.ok) throw new Error(list.error||'Unable to load KYC queue');
+      if(!list||list.length===0){tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--muted)">🎉 No pending KYC applications.</td></tr>';return;}
       tbody.innerHTML = list.map(t=>{
         const wa=fwa(t.phone);
-        const ps=t.police_report_status||'NOT_SUBMITTED';
-        const pb=ps==='VERIFIED'?'<span class="badge b-resolved">Verified</span>':ps==='RECEIPT_SUBMITTED'?'<span class="badge b-basic">Receipt Submitted</span>':'<span class="badge b-pending">Not Submitted</span>';
-        const age=Math.floor((Date.now()-new Date(t.created_at).getTime())/86400000);
+        const submitted=new Date(t.kyc_submitted_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+        const qualifications=esc(t.qualifications||'');
+        let refs=t.reference_links;
+        if(typeof refs==='string'){try{refs=JSON.parse(refs);}catch(e){refs=[];}}
+        const referenceLinks=Array.isArray(refs)?refs.map((url,i)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Reference ${i+1}</a>`).join('<br>'):'';
+        const docButton=(present,type,label)=>present?`<button class="btn-sm btn-trust" onclick="viewKycDoc(${t.id},'${type}')">${label}</button>`:`<span class="text-muted">${label}: missing</span>`;
         return `<tr>
-          <td><div style="font-weight:500">${esc(t.name)}</div><div style="font-size:0.72rem;color:var(--muted)">${esc((t.bio||'').substring(0,50))}…</div></td>
+          <td><div style="font-weight:500">${esc(t.name)}</div><div style="font-size:0.72rem;color:var(--muted)">${esc(t.bio||'')}</div></td>
           <td><div class="phone-mono">${esc(t.phone||'—')}</div><a href="https://wa.me/${wa}" target="_blank" class="wa-link">💬 Chat</a></td>
           <td style="font-family:'JetBrains Mono',monospace;font-size:0.8rem">${esc(t.nic_number||'—')}</td>
-          <td>${pb}</td>
-          <td style="font-size:0.8rem;color:var(--muted)">${age}d ago</td>
+          <td style="font-size:0.8rem">${esc(t.categories||'—')}<div style="color:var(--muted);margin-top:5px">${qualifications}</div>${referenceLinks?`<div style="margin-top:5px">${referenceLinks}</div>`:''}</td>
+          <td><div class="action-btns">${docButton(t.has_nic_front,'nic_front','NIC front')}${docButton(t.has_nic_back,'nic_back','NIC back')}${docButton(t.has_selfie,'selfie','Selfie')}</div></td>
+          <td style="font-size:0.8rem;color:var(--muted)">${submitted}</td>
           <td><div class="action-btns">
-            <button class="btn-sm btn-approve" onclick="setStatus(${t.id},'BASIC_VERIFIED')">✓ Basic</button>
-            <button class="btn-sm btn-trust" onclick="setStatus(${t.id},'TRUSTED')">✓ Trusted</button>
-            <button class="btn-sm btn-suspend" onclick="setStatus(${t.id},'REJECTED')">✗ Reject</button>
+            <button class="btn-sm btn-approve" onclick="reviewKyc(${t.id},'approve')">✓ Approve</button>
+            <button class="btn-sm btn-suspend" onclick="reviewKyc(${t.id},'reject')">✗ Reject</button>
           </div></td>
         </tr>`;
       }).join('');
-    } catch(e) {}
+    } catch(e) { document.getElementById('kycTable').innerHTML=`<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--red)">${esc(e.message)}</td></tr>`; }
+  }
+
+  async function viewKycDoc(id, docType) {
+    const popup=window.open('about:blank','_blank');
+    try {
+      const r=await af('/api/admin/kyc/'+id+'/documents/'+encodeURIComponent(docType));
+      if(!r.ok) throw new Error('Document could not be loaded');
+      const url=URL.createObjectURL(await r.blob());
+      if(popup) popup.location.href=url;
+      else { URL.revokeObjectURL(url); toast('Allow pop-ups to view the private document.'); }
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    } catch(e) { if(popup) popup.close(); toast(e.message||'Document could not be loaded'); }
+  }
+
+  async function reviewKyc(id, decision) {
+    let reason;
+    if(decision==='reject') {
+      reason=prompt('Reason for rejecting this KYC application:');
+      if(reason===null) return;
+      if(!reason.trim()){toast('A rejection reason is required.');return;}
+    } else if(!confirm('Approve this worker as Basic Verified?')) return;
+    try {
+      const r=await af('/api/admin/kyc/'+id+'/review',{method:'PATCH',body:JSON.stringify({decision,reason})});
+      const data=await r.json();
+      if(!r.ok) throw new Error(data.error||'KYC review failed');
+      toast(decision==='approve'?'KYC approved':'KYC rejected');
+      loadKyc(); loadWorkers(); loadStats();
+    } catch(e) { toast(e.message||'KYC review failed'); }
   }
 
   async function loadInquiries() {
@@ -444,7 +466,7 @@
     const name=document.getElementById('aw-name').value.trim();
     const phone=document.getElementById('aw-phone').value.trim();
     if(!name||!phone){toast('Name and phone are required.');return;}
-    const payload={name,phone,nicNumber:document.getElementById('aw-nic').value.trim(),bio:document.getElementById('aw-bio').value.trim(),verificationStatus:document.getElementById('aw-status').value,categoryId:document.getElementById('aw-category').value||undefined,latitude:parseFloat(document.getElementById('aw-lat').value)||6.9271,longitude:parseFloat(document.getElementById('aw-lon').value)||79.8612};
+    const payload={name,phone,nicNumber:document.getElementById('aw-nic').value.trim(),bio:document.getElementById('aw-bio').value.trim(),categoryId:document.getElementById('aw-category').value||undefined,latitude:parseFloat(document.getElementById('aw-lat').value)||6.9271,longitude:parseFloat(document.getElementById('aw-lon').value)||79.8612};
     try {
       const r = await af('/api/admin/technicians',{method:'POST',body:JSON.stringify(payload)});
       const data = await r.json();

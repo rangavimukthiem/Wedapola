@@ -21,7 +21,8 @@ export class AuthController {
             const user = await authService.findOrCreateUser(
                 payload.sub, 
                 payload.email, 
-                payload.name || 'User'
+                payload.name || 'User',
+                payload.picture
             );
 
             const tokens = authService.generateTokens(user);
@@ -31,6 +32,8 @@ export class AuthController {
                     id: user.id,
                     email: user.email,
                     role: user.role,
+                    capabilities: user.role === 'ADMIN' ? ['ADMIN'] : ['CLIENT', 'WORKER'],
+                    avatarUrl: payload.picture || null,
                     status: user.status
                 },
                 tokens

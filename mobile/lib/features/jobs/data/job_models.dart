@@ -60,30 +60,30 @@ class QuoteItem {
   double get total => laborCost + materialCost;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'technicianId': technicianId,
-        'technicianName': technicianName,
-        'technicianPhone': technicianPhone,
-        'kycBadge': kycBadge,
-        'rating': rating,
-        'laborCost': laborCost,
-        'materialCost': materialCost,
-        'etaText': etaText,
-        'notes': notes,
-      };
+    'id': id,
+    'technicianId': technicianId,
+    'technicianName': technicianName,
+    'technicianPhone': technicianPhone,
+    'kycBadge': kycBadge,
+    'rating': rating,
+    'laborCost': laborCost,
+    'materialCost': materialCost,
+    'etaText': etaText,
+    'notes': notes,
+  };
 
   factory QuoteItem.fromJson(Map<String, dynamic> json) => QuoteItem(
-        id: json['id'] ?? 0,
-        technicianId: json['technicianId'] ?? 0,
-        technicianName: json['technicianName'] ?? '',
-        technicianPhone: json['technicianPhone'] ?? '',
-        kycBadge: json['kycBadge'] ?? 'BASIC_VERIFIED',
-        rating: (json['rating'] ?? 4.8).toDouble(),
-        laborCost: (json['laborCost'] ?? 0).toDouble(),
-        materialCost: (json['materialCost'] ?? 0).toDouble(),
-        etaText: json['etaText'] ?? '30 mins',
-        notes: json['notes'] ?? '',
-      );
+    id: json['id'] ?? 0,
+    technicianId: json['technicianId'] ?? 0,
+    technicianName: json['technicianName'] ?? '',
+    technicianPhone: json['technicianPhone'] ?? '',
+    kycBadge: json['kycBadge'] ?? 'BASIC_VERIFIED',
+    rating: (json['rating'] ?? 4.8).toDouble(),
+    laborCost: (json['laborCost'] ?? 0).toDouble(),
+    materialCost: (json['materialCost'] ?? 0).toDouble(),
+    etaText: json['etaText'] ?? '30 mins',
+    notes: json['notes'] ?? '',
+  );
 }
 
 class OpenJobLead {
@@ -91,7 +91,7 @@ class OpenJobLead {
   final String categoryName;
   final String description;
   final String areaName;
-  final double distanceKm;
+  final double? distanceKm;
   final bool equipmentProvided;
   final bool nearHazard;
   final String urgency;
@@ -109,17 +109,42 @@ class OpenJobLead {
     this.quoteSubmitted = false,
   });
 
+  factory OpenJobLead.fromJson(Map<String, dynamic> json) {
+    final equipmentProvided = json['equipment_provided'];
+    final nearHazard = json['near_hazard'];
+    return OpenJobLead(
+      requestId: int.tryParse('${json['id']}') ?? 0,
+      categoryName: json['category_name_en']?.toString() ?? 'Service request',
+      description: json['description']?.toString() ?? '',
+      areaName: json['location_label']?.toString().trim().isNotEmpty == true
+          ? json['location_label'].toString()
+          : 'Job site',
+      distanceKm: json['distance_km'] == null
+          ? null
+          : double.tryParse('${json['distance_km']}'),
+      equipmentProvided:
+          equipmentProvided == true ||
+          equipmentProvided == 1 ||
+          equipmentProvided?.toString() == '1',
+      nearHazard:
+          nearHazard == true ||
+          nearHazard == 1 ||
+          nearHazard?.toString() == '1',
+      urgency: json['urgency']?.toString() ?? 'MEDIUM',
+    );
+  }
+
   OpenJobLead copyWith({bool? quoteSubmitted}) => OpenJobLead(
-        requestId: requestId,
-        categoryName: categoryName,
-        description: description,
-        areaName: areaName,
-        distanceKm: distanceKm,
-        equipmentProvided: equipmentProvided,
-        nearHazard: nearHazard,
-        urgency: urgency,
-        quoteSubmitted: quoteSubmitted ?? this.quoteSubmitted,
-      );
+    requestId: requestId,
+    categoryName: categoryName,
+    description: description,
+    areaName: areaName,
+    distanceKm: distanceKm,
+    equipmentProvided: equipmentProvided,
+    nearHazard: nearHazard,
+    urgency: urgency,
+    quoteSubmitted: quoteSubmitted ?? this.quoteSubmitted,
+  );
 }
 
 class ActiveJob {
@@ -214,8 +239,12 @@ class ActiveJob {
       workerKycBadge: workerKycBadge ?? this.workerKycBadge,
       workerRating: workerRating ?? this.workerRating,
       baseQuoteTotal: baseQuoteTotal ?? this.baseQuoteTotal,
-      pendingExtraCost: clearPendingExtra ? 0 : (pendingExtraCost ?? this.pendingExtraCost),
-      pendingExtraReason: clearPendingExtra ? null : (pendingExtraReason ?? this.pendingExtraReason),
+      pendingExtraCost: clearPendingExtra
+          ? 0
+          : (pendingExtraCost ?? this.pendingExtraCost),
+      pendingExtraReason: clearPendingExtra
+          ? null
+          : (pendingExtraReason ?? this.pendingExtraReason),
       approvedExtraCost: approvedExtraCost ?? this.approvedExtraCost,
       afterPhotoUploaded: afterPhotoUploaded ?? this.afterPhotoUploaded,
       startedAt: startedAt ?? this.startedAt,
@@ -226,60 +255,64 @@ class ActiveJob {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'categoryName': categoryName,
-        'description': description,
-        'status': status.index,
-        'equipmentProvided': equipmentProvided,
-        'nearHazard': nearHazard,
-        'startPin': startPin,
-        'clientName': clientName,
-        'clientPhone': clientPhone,
-        'locationLabel': locationLabel,
-        'latitude': latitude,
-        'longitude': longitude,
-        'workerName': workerName,
-        'workerPhone': workerPhone,
-        'workerKycBadge': workerKycBadge,
-        'workerRating': workerRating,
-        'baseQuoteTotal': baseQuoteTotal,
-        'pendingExtraCost': pendingExtraCost,
-        'pendingExtraReason': pendingExtraReason,
-        'approvedExtraCost': approvedExtraCost,
-        'afterPhotoUploaded': afterPhotoUploaded,
-        'startedAt': startedAt?.toIso8601String(),
-        'quotes': quotes.map((q) => q.toJson()).toList(),
-        'clientReviewed': clientReviewed,
-        'workerReviewed': workerReviewed,
-      };
+    'id': id,
+    'categoryName': categoryName,
+    'description': description,
+    'status': status.index,
+    'equipmentProvided': equipmentProvided,
+    'nearHazard': nearHazard,
+    'startPin': startPin,
+    'clientName': clientName,
+    'clientPhone': clientPhone,
+    'locationLabel': locationLabel,
+    'latitude': latitude,
+    'longitude': longitude,
+    'workerName': workerName,
+    'workerPhone': workerPhone,
+    'workerKycBadge': workerKycBadge,
+    'workerRating': workerRating,
+    'baseQuoteTotal': baseQuoteTotal,
+    'pendingExtraCost': pendingExtraCost,
+    'pendingExtraReason': pendingExtraReason,
+    'approvedExtraCost': approvedExtraCost,
+    'afterPhotoUploaded': afterPhotoUploaded,
+    'startedAt': startedAt?.toIso8601String(),
+    'quotes': quotes.map((q) => q.toJson()).toList(),
+    'clientReviewed': clientReviewed,
+    'workerReviewed': workerReviewed,
+  };
 
   factory ActiveJob.fromJson(Map<String, dynamic> json) => ActiveJob(
-        id: json['id'] ?? 0,
-        categoryName: json['categoryName'] ?? '',
-        description: json['description'] ?? '',
-        status: JobStatus.values[(json['status'] ?? 0) as int],
-        equipmentProvided: json['equipmentProvided'] ?? false,
-        nearHazard: json['nearHazard'] ?? false,
-        startPin: json['startPin'] ?? '4829',
-        clientName: json['clientName'] ?? 'Customer',
-        clientPhone: json['clientPhone'] ?? '+94770000000',
-        locationLabel: json['locationLabel'] ?? 'Colombo 05',
-        latitude: (json['latitude'] ?? 6.8906).toDouble(),
-        longitude: (json['longitude'] ?? 79.8744).toDouble(),
-        workerName: json['workerName'],
-        workerPhone: json['workerPhone'],
-        workerKycBadge: json['workerKycBadge'],
-        workerRating: json['workerRating'] != null ? (json['workerRating'] as num).toDouble() : null,
-        baseQuoteTotal: (json['baseQuoteTotal'] ?? 0).toDouble(),
-        pendingExtraCost: (json['pendingExtraCost'] ?? 0).toDouble(),
-        pendingExtraReason: json['pendingExtraReason'],
-        approvedExtraCost: (json['approvedExtraCost'] ?? 0).toDouble(),
-        afterPhotoUploaded: json['afterPhotoUploaded'] ?? false,
-        startedAt: json['startedAt'] != null ? DateTime.tryParse(json['startedAt']) : null,
-        quotes: (json['quotes'] as List? ?? [])
-            .map((q) => QuoteItem.fromJson(Map<String, dynamic>.from(q)))
-            .toList(),
-        clientReviewed: json['clientReviewed'] ?? false,
-        workerReviewed: json['workerReviewed'] ?? false,
-      );
+    id: json['id'] ?? 0,
+    categoryName: json['categoryName'] ?? '',
+    description: json['description'] ?? '',
+    status: JobStatus.values[(json['status'] ?? 0) as int],
+    equipmentProvided: json['equipmentProvided'] ?? false,
+    nearHazard: json['nearHazard'] ?? false,
+    startPin: json['startPin'] ?? '4829',
+    clientName: json['clientName'] ?? 'Customer',
+    clientPhone: json['clientPhone'] ?? '+94770000000',
+    locationLabel: json['locationLabel'] ?? 'Colombo 05',
+    latitude: (json['latitude'] ?? 6.8906).toDouble(),
+    longitude: (json['longitude'] ?? 79.8744).toDouble(),
+    workerName: json['workerName'],
+    workerPhone: json['workerPhone'],
+    workerKycBadge: json['workerKycBadge'],
+    workerRating: json['workerRating'] != null
+        ? (json['workerRating'] as num).toDouble()
+        : null,
+    baseQuoteTotal: (json['baseQuoteTotal'] ?? 0).toDouble(),
+    pendingExtraCost: (json['pendingExtraCost'] ?? 0).toDouble(),
+    pendingExtraReason: json['pendingExtraReason'],
+    approvedExtraCost: (json['approvedExtraCost'] ?? 0).toDouble(),
+    afterPhotoUploaded: json['afterPhotoUploaded'] ?? false,
+    startedAt: json['startedAt'] != null
+        ? DateTime.tryParse(json['startedAt'])
+        : null,
+    quotes: (json['quotes'] as List? ?? [])
+        .map((q) => QuoteItem.fromJson(Map<String, dynamic>.from(q)))
+        .toList(),
+    clientReviewed: json['clientReviewed'] ?? false,
+    workerReviewed: json['workerReviewed'] ?? false,
+  );
 }

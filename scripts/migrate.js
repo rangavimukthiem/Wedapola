@@ -24,6 +24,86 @@ async function migrate() {
     const schemaPath = path.resolve(process.cwd(), 'database/init/01_schema.sql');
     const schema = await readFile(schemaPath, 'utf8');
     await connection.query(schema);
+
+    await connection.query(
+      `ALTER TABLE users
+       MODIFY role ENUM('CUSTOMER', 'TECHNICIAN', 'USER', 'ADMIN') NOT NULL DEFAULT 'USER'`
+    );
+    await connection.query(
+      `UPDATE users SET role = 'USER' WHERE role IN ('CUSTOMER', 'TECHNICIAN')`
+    );
+    await connection.query(
+      `ALTER TABLE users MODIFY role ENUM('USER', 'ADMIN') NOT NULL DEFAULT 'USER'`
+    );
+
+    const profileColumns = [
+      ['avatar_url', 'VARCHAR(255) NULL AFTER phone'],
+      ['qualifications', 'TEXT NULL AFTER bio'],
+      ['reference_links', 'JSON NULL AFTER qualifications'],
+      ['kyc_submitted_at', 'DATETIME NULL AFTER verification_status'],
+      ['kyc_rejection_reason', 'VARCHAR(500) NULL AFTER kyc_submitted_at'],
+    ];
+    for (const [columnName, definition] of profileColumns) {
+      const [columns] = await connection.execute(
+        `SELECT COUNT(*) AS count
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'technician_profiles' AND COLUMN_NAME = ?`,
+        [database, columnName]
+      );
+      if (columns[0].count === 0) {
+        await connection.query(
+          `ALTER TABLE technician_profiles ADD COLUMN ${columnName} ${definition}`
+        );
+      }
+    }
+    const [locationLabelColumn] = await connection.execute(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'service_requests' AND COLUMN_NAME = 'location_label'`,
+      [database]
+    );
+    if (locationLabelColumn[0].count === 0) {
+      await connection.query(
+        'ALTER TABLE service_requests ADD COLUMN location_label VARCHAR(255) NULL AFTER description'
+      );
+    }
+
+    const [storageBucketColumn] = await connection.execute(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'storage_files' AND COLUMN_NAME = 'storage_bucket'`,
+      [database]
+    );
+    if (storageBucketColumn[0].count === 0) {
+      await connection.query(
+        'ALTER TABLE storage_files ADD COLUMN storage_bucket VARCHAR(255) NULL AFTER storage_provider'
+      );
+    }
+    if (process.env.S3_BUCKET_NAME) {
+      await connection.execute(
+        `UPDATE storage_files SET storage_bucket = ?
+         WHERE storage_provider IN ('s3', 'r2') AND storage_bucket IS NULL`,
+        [process.env.S3_BUCKET_NAME]
+      );
+    }
+
+    await connection.query(
+      `INSERT INTO customer_profiles (user_id, name, phone, avatar_url)
+       SELECT u.id, COALESCE(tp.name, SUBSTRING_INDEX(u.email, '@', 1)), tp.phone, tp.avatar_url
+       FROM users u
+       LEFT JOIN technician_profiles tp ON tp.user_id = u.id
+       LEFT JOIN customer_profiles cp ON cp.user_id = u.id
+       WHERE u.role = 'USER' AND cp.id IS NULL`
+    );
+    await connection.query(
+      `INSERT INTO technician_profiles (user_id, name, phone, avatar_url, verification_status)
+       SELECT u.id, COALESCE(cp.name, SUBSTRING_INDEX(u.email, '@', 1)), cp.phone, cp.avatar_url, 'PENDING'
+       FROM users u
+       LEFT JOIN customer_profiles cp ON cp.user_id = u.id
+       LEFT JOIN technician_profiles tp ON tp.user_id = u.id
+       WHERE u.role = 'USER' AND tp.id IS NULL`
+    );
+
     console.log(`Database schema and seed data applied to "${database}".`);
   } finally {
     await connection.end();

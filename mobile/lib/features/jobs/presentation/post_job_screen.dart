@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/location/location_service.dart';
 import '../../home/providers/home_provider.dart';
 import '../providers/active_job_provider.dart';
 
@@ -13,7 +14,7 @@ class PostJobScreen extends ConsumerStatefulWidget {
 
 class _PostJobScreenState extends ConsumerState<PostJobScreen> {
   final _descCtrl = TextEditingController();
-  final _locationCtrl = TextEditingController(text: 'Colombo 05 · Havelock Town');
+  final _locationCtrl = TextEditingController();
   int _selectedCategoryId = 14;
   String _selectedCategoryName = 'Electrical & Wiring';
   bool _equipmentProvided = false;
@@ -36,13 +37,23 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Service Category', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text(
+            'Service Category',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           catsAsync.when(
             data: (cats) => DropdownButtonFormField<int>(
-              initialValue: cats.any((c) => c.id == _selectedCategoryId) ? _selectedCategoryId : cats.first.id,
+              initialValue: cats.any((c) => c.id == _selectedCategoryId)
+                  ? _selectedCategoryId
+                  : cats.first.id,
               items: cats
-                  .map((c) => DropdownMenuItem(value: c.id, child: Text('${c.nameEn} (${c.nameSi})')))
+                  .map(
+                    (c) => DropdownMenuItem(
+                      value: c.id,
+                      child: Text('${c.nameEn} (${c.nameSi})'),
+                    ),
+                  )
                   .toList(),
               onChanged: (val) {
                 if (val == null) return;
@@ -69,14 +80,18 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
           TextField(
             controller: _locationCtrl,
             decoration: const InputDecoration(
-              labelText: 'GPS Pin / Landmark',
+              labelText: 'Area or landmark (optional)',
+              helperText:
+                  'Your GPS site coordinates will be attached automatically.',
               prefixIcon: Icon(Icons.location_on_outlined),
             ),
           ),
           const SizedBox(height: 12),
           SwitchListTile(
             title: const Text('Equipment / Ladder Provided'),
-            subtitle: const Text('Turn ON if customer already has tools/ladder on site'),
+            subtitle: const Text(
+              'Turn ON if customer already has tools/ladder on site',
+            ),
             value: _equipmentProvided,
             onChanged: (v) => setState(() => _equipmentProvided = v),
           ),
@@ -93,25 +108,48 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
                 : () async {
                     if (_descCtrl.text.trim().isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter a job description')),
+                        const SnackBar(
+                          content: Text('Please enter a job description'),
+                        ),
                       );
                       return;
                     }
                     setState(() => _submitting = true);
-                    await ref.read(activeJobProvider.notifier).postJobRequest(
-                          categoryId: _selectedCategoryId,
-                          categoryName: _selectedCategoryName,
-                          description: _descCtrl.text.trim(),
-                          equipmentProvided: _equipmentProvided,
-                          nearHazard: _nearHazard,
-                          locationLabel: _locationCtrl.text.trim(),
+                    try {
+                      final position =
+                          await LocationService.getCurrentPosition();
+                      await ref
+                          .read(activeJobProvider.notifier)
+                          .postJobRequest(
+                            categoryId: _selectedCategoryId,
+                            categoryName: _selectedCategoryName,
+                            description: _descCtrl.text.trim(),
+                            equipmentProvided: _equipmentProvided,
+                            nearHazard: _nearHazard,
+                            locationLabel: _locationCtrl.text.trim(),
+                            latitude: position.latitude,
+                            longitude: position.longitude,
+                          );
+                      if (context.mounted) context.go('/active-job');
+                    } catch (error) {
+                      if (context.mounted) {
+                        setState(() => _submitting = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              error.toString().replaceFirst('Exception: ', ''),
+                            ),
+                          ),
                         );
-                    if (context.mounted) {
-                      context.go('/active-job');
+                      }
                     }
                   },
             icon: const Icon(Icons.send_rounded),
-            label: Text(_submitting ? 'Matching Nearby Workers...' : 'Post Request & Get Quotes'),
+            label: Text(
+              _submitting
+                  ? 'Matching Nearby Workers...'
+                  : 'Post Request & Get Quotes',
+            ),
           ),
         ],
       ),

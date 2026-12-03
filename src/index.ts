@@ -34,6 +34,13 @@ app.use('/api', jobRoutes);
 
 // Storage route
 const storagePath = process.env.LOCAL_STORAGE_PATH || path.join(process.cwd(), 'storage');
+app.use('/storage', (req: Request, res: Response, next) => {
+    if (req.path.split('/').some((segment) => segment.startsWith('kyc_'))) {
+        res.status(404).json({ error: 'File not found' });
+        return;
+    }
+    next();
+});
 app.use('/storage', express.static(storagePath));
 
 // === Static Frontends ===

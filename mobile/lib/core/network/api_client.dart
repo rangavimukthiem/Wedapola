@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final secureStorageProvider = Provider((ref) => const FlutterSecureStorage());
 
@@ -27,6 +28,9 @@ final dioProvider = Provider<Dio>((ref) {
       if (token != null) {
         options.headers['Authorization'] = 'Bearer $token';
       }
+      final preferences = await SharedPreferences.getInstance();
+      options.headers['X-App-Mode'] =
+          preferences.getString('wedapola_role') == 'worker' ? 'worker' : 'client';
       return handler.next(options);
     },
     onError: (DioException e, handler) async {

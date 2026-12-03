@@ -1,12 +1,17 @@
 import 'dart:convert';
-import 'dart:math';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
 import '../data/job_models.dart';
 
-final activeJobProvider = NotifierProvider<ActiveJobNotifier, ActiveJob?>(ActiveJobNotifier.new);
-final workerLeadsProvider = NotifierProvider<WorkerLeadsNotifier, List<OpenJobLead>>(WorkerLeadsNotifier.new);
+final activeJobProvider = NotifierProvider<ActiveJobNotifier, ActiveJob?>(
+  ActiveJobNotifier.new,
+);
+final workerLeadsProvider =
+    NotifierProvider<WorkerLeadsNotifier, List<OpenJobLead>>(
+      WorkerLeadsNotifier.new,
+    );
 
 class ActiveJobNotifier extends Notifier<ActiveJob?> {
   static const _cacheKey = 'wedapola_cached_active_job';
@@ -45,63 +50,60 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     required bool equipmentProvided,
     required bool nearHazard,
     required String locationLabel,
+    required double latitude,
+    required double longitude,
   }) async {
-    final pin = (1000 + Random().nextInt(9000)).toString();
-    final jobId = DateTime.now().millisecondsSinceEpoch % 100000;
-
-    // Best-effort API sync (never blocks offline/guest demo)
+    late final Response<dynamic> response;
     try {
-      await ref.read(dioProvider).post('/requests', data: {
-        'categoryId': categoryId,
-        'description': description,
-        'latitude': 6.9271,
-        'longitude': 79.8612,
-        'equipmentProvided': equipmentProvided,
-        'nearHazard': nearHazard,
-      });
-    } catch (_) {}
+      response = await ref
+          .read(dioProvider)
+          .post(
+            '/requests',
+            data: {
+              'categoryId': categoryId,
+              'description': description,
+              'locationLabel': locationLabel,
+              'latitude': latitude,
+              'longitude': longitude,
+              'equipmentProvided': equipmentProvided,
+              'nearHazard': nearHazard,
+            },
+          );
+    } on DioException catch (error) {
+      final responseData = error.response?.data;
+      final message = responseData is Map && responseData['error'] is String
+          ? responseData['error'] as String
+          : error.response == null
+          ? 'Cannot reach the Wedapola API. Check your connection.'
+          : 'Could not post this job (HTTP ${error.response?.statusCode}).';
+      throw Exception(message);
+    }
 
-    final sampleQuotes = [
-      QuoteItem(
-        id: 1,
-        technicianId: 1,
-        technicianName: 'Sunil Wickramasinghe',
-        technicianPhone: '+94771234567',
-        kycBadge: 'PRO',
-        rating: 4.95,
-        laborCost: 2500,
-        materialCost: 500,
-        etaText: '25 mins',
-        notes: 'Can arrive immediately with full toolkit & safety gear.',
-      ),
-      QuoteItem(
-        id: 2,
-        technicianId: 2,
-        technicianName: 'Kusal Perera',
-        technicianPhone: '+94719876543',
-        kycBadge: 'TRUSTED',
-        rating: 4.85,
-        laborCost: 2200,
-        materialCost: 400,
-        etaText: '40 mins',
-        notes: 'Experienced with residential & commercial jobs.',
-      ),
-    ];
+    final responseData = response.data;
+    final requestId = responseData is Map
+        ? int.tryParse('${responseData['id']}')
+        : null;
+    if (requestId == null || requestId < 1) {
+      throw const FormatException(
+        'The server did not return a job request ID.',
+      );
+    }
 
     final job = ActiveJob(
-      id: jobId,
+      id: requestId,
       categoryName: categoryName,
       description: description,
       status: JobStatus.openForQuotes,
       equipmentProvided: equipmentProvided,
       nearHazard: nearHazard,
-      startPin: pin,
+      startPin: '',
       clientName: 'You (Client)',
-      clientPhone: '+94771112233',
-      locationLabel: locationLabel,
-      latitude: 6.9271,
-      longitude: 79.8612,
-      quotes: sampleQuotes,
+      clientPhone: '',
+      locationLabel: locationLabel.isEmpty
+          ? 'GPS site location captured'
+          : locationLabel,
+      latitude: latitude,
+      longitude: longitude,
     );
 
     state = job;
@@ -163,7 +165,9 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
   Future<void> approveExtraCost(bool approve) async {
     if (state == null) return;
     final updated = state!.copyWith(
-      approvedExtraCost: approve ? state!.approvedExtraCost + state!.pendingExtraCost : state!.approvedExtraCost,
+      approvedExtraCost: approve
+          ? state!.approvedExtraCost + state!.pendingExtraCost
+          : state!.approvedExtraCost,
       clearPendingExtra: true,
     );
     state = updated;
@@ -207,44 +211,40 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
 class WorkerLeadsNotifier extends Notifier<List<OpenJobLead>> {
   @override
   List<OpenJobLead> build() {
-    return const [
-      OpenJobLead(
-        requestId: 501,
-        categoryName: 'Electrical & Wiring',
-        description: 'Main trip switch keeps tripping whenever water pump turns on.',
-        areaName: 'Colombo 05 · Havelock Town',
-        distanceKm: 2.1,
-        equipmentProvided: false,
-        nearHazard: false,
-        urgency: 'HIGH',
-      ),
-      OpenJobLead(
-        requestId: 502,
-        categoryName: 'Tree Pruning & Felling',
-        description: 'Large coconut & mango branches overhanging roof near CEB wire.',
-        areaName: 'Nugegoda · Nawala',
-        distanceKm: 4.3,
-        equipmentProvided: false,
-        nearHazard: true,
-        urgency: 'EMERGENCY',
-      ),
-      OpenJobLead(
-        requestId: 503,
-        categoryName: 'Plumbing & Water Systems',
-        description: 'Overhead 1000L tank ball-valve leaking, ladder available on site.',
-        areaName: 'Dehiwala · Mount Lavinia',
-        distanceKm: 5.8,
-        equipmentProvided: true,
-        nearHazard: false,
-        urgency: 'MEDIUM',
-      ),
-    ];
+    return const [];
+  }
+
+  Future<void> loadNearbyJobs({
+    required double latitude,
+    required double longitude,
+  }) async {
+    final response = await ref
+        .read(dioProvider)
+        .get(
+          '/requests',
+          queryParameters: {
+            'latitude': latitude,
+            'longitude': longitude,
+            'radius': 50,
+          },
+        );
+    if (response.data is! List) {
+      throw const FormatException(
+        'The server returned an invalid nearby jobs list.',
+      );
+    }
+    state = (response.data as List)
+        .map((item) => OpenJobLead.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
   }
 
   void markQuoted(int requestId) {
     state = [
       for (final lead in state)
-        if (lead.requestId == requestId) lead.copyWith(quoteSubmitted: true) else lead,
+        if (lead.requestId == requestId)
+          lead.copyWith(quoteSubmitted: true)
+        else
+          lead,
     ];
   }
 }
