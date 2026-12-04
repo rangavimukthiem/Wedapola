@@ -1,3 +1,4 @@
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 
 class LocationAccessException implements Exception {
@@ -38,5 +39,49 @@ class LocationService {
         timeLimit: Duration(seconds: 20),
       ),
     );
+  }
+
+  static Future<String> getAreaLabel(Position position) async {
+    final placemarks = await placemarkFromCoordinates(
+      position.latitude,
+      position.longitude,
+    );
+    if (placemarks.isEmpty) {
+      throw const LocationAccessException(
+        'Could not identify an area for this location.',
+      );
+    }
+
+    return formatAreaLabel(placemarks.first);
+  }
+
+  static String formatAreaLabel(Placemark placemark) {
+    final candidates = [
+      placemark.subLocality,
+      placemark.locality,
+      placemark.subAdministrativeArea,
+      placemark.administrativeArea,
+    ];
+    final parts = <String>[];
+
+    for (final candidate in candidates) {
+      final value = candidate?.trim();
+      if (value == null ||
+          value.isEmpty ||
+          parts.any((part) => part.toLowerCase() == value.toLowerCase())) {
+        continue;
+      }
+
+      parts.add(value);
+      if (parts.length == 2) break;
+    }
+
+    if (parts.isEmpty) {
+      throw const LocationAccessException(
+        'Could not identify an area for this location.',
+      );
+    }
+
+    return parts.join(', ');
   }
 }

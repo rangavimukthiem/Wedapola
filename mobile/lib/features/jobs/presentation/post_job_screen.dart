@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../../core/location/location_service.dart';
 import '../../home/providers/home_provider.dart';
 import '../providers/active_job_provider.dart';
@@ -20,12 +21,104 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
   bool _equipmentProvided = false;
   bool _nearHazard = false;
   bool _submitting = false;
+  bool _loadingLocation = true;
+  String? _locationError;
+  Position? _currentPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadDeviceLocation();
+    });
+  }
 
   @override
   void dispose() {
     _descCtrl.dispose();
     _locationCtrl.dispose();
     super.dispose();
+  }
+
+  Future<Position?> _loadDeviceLocation() async {
+    if (mounted) {
+      setState(() {
+        _loadingLocation = true;
+        _locationError = null;
+      });
+    }
+
+    try {
+      final position = await LocationService.getCurrentPosition();
+      String areaLabel;
+      String? areaError;
+      try {
+        areaLabel = await LocationService.getAreaLabel(position);
+      } catch (_) {
+        areaLabel =
+            'GPS ${position.latitude.toStringAsFixed(5)}, '
+            '${position.longitude.toStringAsFixed(5)}';
+        areaError = 'Could not identify the area. Using GPS coordinates.';
+      }
+
+      if (mounted) {
+        setState(() {
+          _currentPosition = position;
+          _locationCtrl.text = areaLabel;
+          _locationError = areaError;
+        });
+      }
+      return position;
+    } catch (error) {
+      if (mounted) {
+        setState(() => _locationError = error.toString());
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _loadingLocation = false);
+    }
+  }
+
+  Future<void> _submitJob() async {
+    if (_descCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a job description')),
+      );
+      return;
+    }
+
+    setState(() => _submitting = true);
+    try {
+      final position = _currentPosition ?? await _loadDeviceLocation();
+      if (position == null) {
+        throw LocationAccessException(
+          _locationError ?? 'Could not get your device location.',
+        );
+      }
+
+      await ref
+          .read(activeJobProvider.notifier)
+          .postJobRequest(
+            categoryId: _selectedCategoryId,
+            categoryName: _selectedCategoryName,
+            description: _descCtrl.text.trim(),
+            equipmentProvided: _equipmentProvided,
+            nearHazard: _nearHazard,
+            locationLabel: _locationCtrl.text.trim(),
+            latitude: position.latitude,
+            longitude: position.longitude,
+          );
+      if (mounted) context.go('/active-job');
+    } catch (error) {
+      if (mounted) {
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -80,10 +173,31 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
           TextField(
             controller: _locationCtrl,
             decoration: const InputDecoration(
-              labelText: 'Area or landmark (optional)',
-              helperText:
-                  'Your GPS site coordinates will be attached automatically.',
+              labelText: 'Detected area or landmark',
+              helperText: 'Automatically detected. Tap to correct if needed.',
               prefixIcon: Icon(Icons.location_on_outlined),
+            ).copyWith(
+              helperText: _loadingLocation
+                  ? 'Getting your area from device location...'
+                  : _locationError ??
+                        'Automatically detected. Tap to correct if needed.',
+              helperStyle: _locationError == null
+                  ? null
+                  : TextStyle(color: Theme.of(context).colorScheme.error),
+              suffixIcon: _loadingLocation
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: 'Refresh device location',
+                      onPressed: _submitting ? null : _loadDeviceLocation,
+                      icon: const Icon(Icons.my_location_rounded),
+                    ),
             ),
           ),
           const SizedBox(height: 12),
@@ -103,50 +217,21 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
           ),
           const SizedBox(height: 20),
           ElevatedButton.icon(
-            onPressed: _submitting
-                ? null
-                : () async {
-                    if (_descCtrl.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Please enter a job description'),
-                        ),
-                      );
-                      return;
-                    }
-                    setState(() => _submitting = true);
-                    try {
-                      final position =
-                          await LocationService.getCurrentPosition();
-                      await ref
-                          .read(activeJobProvider.notifier)
-                          .postJobRequest(
-                            categoryId: _selectedCategoryId,
-                            categoryName: _selectedCategoryName,
-                            description: _descCtrl.text.trim(),
-                            equipmentProvided: _equipmentProvided,
-                            nearHazard: _nearHazard,
-                            locationLabel: _locationCtrl.text.trim(),
-                            latitude: position.latitude,
-                            longitude: position.longitude,
-                          );
-                      if (context.mounted) context.go('/active-job');
-                    } catch (error) {
-                      if (context.mounted) {
-                        setState(() => _submitting = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              error.toString().replaceFirst('Exception: ', ''),
-                            ),
-                          ),
-                        );
-                      }
-                    }
-                  },
-            icon: const Icon(Icons.send_rounded),
+            onPressed: _submitting || _loadingLocation ? null : _submitJob,
+            icon: _loadingLocation
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.send_rounded),
             label: Text(
-              _submitting
+              _loadingLocation
+                  ? 'Detecting your area...'
+                  : _submitting
                   ? 'Matching Nearby Workers...'
                   : 'Post Request & Get Quotes',
             ),
