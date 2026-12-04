@@ -140,6 +140,8 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return IconButton(
       tooltip: 'Change profile photo',
       onPressed: _isUploading ? null : _selectAndUploadAvatar,
@@ -151,20 +153,22 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
             )
           : CircleAvatar(
               radius: 19,
-              backgroundColor: Colors.white24,
+              backgroundColor: colorScheme.primaryContainer,
               child: _avatarUrl == null
-                  ? const Icon(Icons.person_rounded, color: Colors.white)
+                  ? Icon(
+                      Icons.person_rounded,
+                      color: colorScheme.onPrimaryContainer,
+                    )
                   : ClipOval(
                       child: Image.network(
                         _avatarUrl!,
                         width: 38,
                         height: 38,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(
-                              Icons.person_rounded,
-                              color: Colors.white,
-                            ),
+                        errorBuilder: (context, error, stackTrace) => Icon(
+                          Icons.person_rounded,
+                          color: colorScheme.onPrimaryContainer,
+                        ),
                       ),
                     ),
             ),

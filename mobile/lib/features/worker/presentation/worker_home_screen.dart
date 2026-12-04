@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/notifications/push_notification_service.dart';
-import '../../../core/widgets/account_avatar_button.dart';
+import '../../../core/widgets/account_tab.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../jobs/data/job_models.dart';
@@ -29,6 +29,7 @@ class WorkerHomeScreen extends ConsumerStatefulWidget {
 class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   bool _loadingNearbyJobs = true;
   String? _nearbyJobsError;
+  int _selectedTabIndex = 0;
 
   @override
   void initState() {
@@ -106,12 +107,10 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final mode = ref.watch(appModeProvider);
-    final authState = ref.watch(authStateProvider);
     final leads = ref.watch(workerLeadsProvider);
     final activeJob = ref.watch(activeJobProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,239 +121,320 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
             ),
             Text(
               'Job Radar & Active Jobs',
-              style: TextStyle(fontSize: 11, color: Colors.white70),
+              style: TextStyle(fontSize: 11, color: Color(0xFF687A75)),
             ),
           ],
         ),
         actions: [
-          if (authState is AuthAuthenticated) const AccountAvatarButton(),
           TextButton.icon(
             onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
-            icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-            label: const Text(
-              'Client Mode',
-              style: TextStyle(color: Colors.white, fontSize: 12),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sign Out',
-            icon: const Icon(Icons.logout_rounded),
-            onPressed: () => ref.read(authStateProvider.notifier).logout(),
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: const Text('Customer', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // Availability & KYC Card
-          Card(
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Padding(
+      body: _selectedTabIndex == 0
+          ? ListView(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Available for Jobs',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      mode.workerAvailable
-                          ? 'Receiving nearby FCM & WhatsApp leads'
-                          : 'Paused — hidden from search',
-                    ),
-                    value: mode.workerAvailable,
-                    onChanged: (v) => ref
-                        .read(appModeProvider.notifier)
-                        .toggleWorkerAvailability(v),
+              children: [
+                // Availability & KYC Card
+                Card(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  const Divider(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.verified_user_rounded,
-                            color: Colors.green,
-                            size: 20,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Available for Jobs',
+                            style: TextStyle(fontWeight: FontWeight.bold),
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'KYC: ${mode.workerKycStatus}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          subtitle: Text(
+                            mode.workerAvailable
+                                ? 'Receiving nearby FCM & WhatsApp leads'
+                                : 'Paused — hidden from search',
                           ),
-                        ],
+                          value: mode.workerAvailable,
+                          onChanged: (v) => ref
+                              .read(appModeProvider.notifier)
+                              .toggleWorkerAvailability(v),
+                        ),
+                        const Divider(),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.verified_user_rounded,
+                                  color: Colors.green,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'KYC: ${mode.workerKycStatus}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            TextButton(
+                              onPressed: () => context.push('/worker-kyc'),
+                              child: const Text('Upgrade KYC →'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (activeJob != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.work_rounded,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
-                      TextButton(
-                        onPressed: () => context.push('/worker-kyc'),
-                        child: const Text('Upgrade KYC →'),
+                      title: Text(
+                        'Active Job #${activeJob.id} • ${activeJob.status.label}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
-                    ],
+                      subtitle: Text(
+                        '${activeJob.categoryName} • ${activeJob.locationLabel}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => context.push('/active-job'),
+                    ),
                   ),
                 ],
-              ),
-            ),
-          ),
-          if (activeJob != null) ...[
-            const SizedBox(height: 12),
-            Card(
-              color: const Color(0xFFE3F2FD),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: ListTile(
-                leading: const Icon(
-                  Icons.work_rounded,
-                  color: Color(0xFF0066FF),
+                const SizedBox(height: 16),
+                const Text(
+                  'Nearby Job Radar',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
-                title: Text(
-                  'Active Job #${activeJob.id} • ${activeJob.status.label}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  '${activeJob.categoryName} • ${activeJob.locationLabel}',
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/active-job'),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          const Text(
-            'Nearby Job Radar',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: _loadingNearbyJobs ? null : _refreshNearbyJobs,
-              icon: const Icon(Icons.my_location_rounded, size: 18),
-              label: const Text('Refresh nearby jobs'),
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (_loadingNearbyJobs)
-            const Center(child: CircularProgressIndicator())
-          else if (_nearbyJobsError != null)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.location_off_outlined),
-                title: const Text('Nearby jobs unavailable'),
-                subtitle: Text(_nearbyJobsError!),
-                trailing: IconButton(
-                  tooltip: 'Retry',
-                  onPressed: _refreshNearbyJobs,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ),
-            )
-          else if (leads.isEmpty)
-            const Card(
-              child: ListTile(
-                leading: Icon(Icons.search_off_rounded),
-                title: Text('No open jobs within 50 km'),
-              ),
-            )
-          else
-            ...leads.map(
-              (lead) => Card(
-                color: Colors.white,
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            lead.categoryName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
-                          ),
-                          if (lead.distanceKm != null)
-                            Chip(
-                              label: Text(
-                                '${lead.distanceKm!.toStringAsFixed(1)} km',
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                        ],
-                      ),
-                      Text(
-                        lead.areaName,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.black54,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        lead.description,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          if (lead.nearHazard)
-                            const Chip(
-                              backgroundColor: Color(0xFFFFEBEE),
-                              label: Text(
-                                '⚠️ Hazard Flag',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.red,
-                                ),
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          Chip(
-                            label: Text(
-                              lead.equipmentProvided
-                                  ? '🧰 Tools on site'
-                                  : 'Bring own tools',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 42),
-                          backgroundColor: lead.quoteSubmitted
-                              ? Colors.green
-                              : null,
-                        ),
-                        onPressed: lead.quoteSubmitted
-                            ? null
-                            : () => _openQuoteDialog(context, ref, lead),
-                        child: Text(
-                          lead.quoteSubmitted
-                              ? '✓ Quote Sent'
-                              : 'Send Price Quote + ETA',
-                        ),
-                      ),
-                    ],
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _loadingNearbyJobs ? null : _refreshNearbyJobs,
+                    icon: const Icon(Icons.my_location_rounded, size: 18),
+                    label: const Text('Refresh nearby jobs'),
                   ),
                 ),
-              ),
-            ),
+                const SizedBox(height: 10),
+                if (_loadingNearbyJobs)
+                  const Center(child: CircularProgressIndicator())
+                else if (_nearbyJobsError != null)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.location_off_outlined),
+                      title: const Text('Nearby jobs unavailable'),
+                      subtitle: Text(_nearbyJobsError!),
+                      trailing: IconButton(
+                        tooltip: 'Retry',
+                        onPressed: _refreshNearbyJobs,
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                    ),
+                  )
+                else if (leads.isEmpty)
+                  const Card(
+                    child: ListTile(
+                      leading: Icon(Icons.search_off_rounded),
+                      title: Text('No open jobs within 50 km'),
+                    ),
+                  )
+                else
+                  ...leads.map(
+                    (lead) => Card(
+                      color: Colors.white,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  lead.categoryName,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                if (lead.distanceKm != null)
+                                  Chip(
+                                    label: Text(
+                                      '${lead.distanceKm!.toStringAsFixed(1)} km',
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                              ],
+                            ),
+                            Text(
+                              lead.areaName,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.black54,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              lead.description,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                if (lead.nearHazard)
+                                  const Chip(
+                                    backgroundColor: Color(0xFFFFEBEE),
+                                    label: Text(
+                                      '⚠️ Hazard Flag',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.red,
+                                      ),
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                Chip(
+                                  label: Text(
+                                    lead.equipmentProvided
+                                        ? '🧰 Tools on site'
+                                        : 'Bring own tools',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(double.infinity, 42),
+                                backgroundColor: lead.quoteSubmitted
+                                    ? Colors.green
+                                    : null,
+                              ),
+                              onPressed: lead.quoteSubmitted
+                                  ? null
+                                  : () => _openQuoteDialog(context, ref, lead),
+                              child: Text(
+                                lead.quoteSubmitted
+                                    ? '✓ Quote Sent'
+                                    : 'Send Price Quote + ETA',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            )
+          : _selectedTabIndex == 1
+          ? _buildWorkerActiveJobTab(activeJob)
+          : const AccountTab(),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTabIndex,
+        onDestinationSelected: (index) {
+          setState(() => _selectedTabIndex = index);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.radar_outlined),
+            selectedIcon: Icon(Icons.radar_rounded),
+            label: 'Job radar',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.work_outline_rounded),
+            selectedIcon: Icon(Icons.work_rounded),
+            label: 'My job',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Account',
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildWorkerActiveJobTab(ActiveJob? activeJob) {
+    if (activeJob == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.work_history_outlined,
+                size: 56,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'No active job',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'New opportunities appear in your job radar.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () => setState(() => _selectedTabIndex = 0),
+                icon: const Icon(Icons.radar_rounded),
+                label: const Text('View job radar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('Your active job', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: Icon(
+              Icons.work_rounded,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            title: Text(
+              'Job #${activeJob.id} • ${activeJob.status.label}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '${activeJob.categoryName} • ${activeJob.locationLabel}',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/active-job'),
+          ),
+        ),
+      ],
     );
   }
 

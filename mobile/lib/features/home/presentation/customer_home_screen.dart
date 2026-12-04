@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/widgets/account_avatar_button.dart';
+import '../../../core/widgets/account_tab.dart';
 import '../../auth/providers/app_mode_provider.dart';
-import '../../auth/providers/auth_provider.dart';
 import '../../jobs/data/job_models.dart';
 import '../../jobs/providers/active_job_provider.dart';
 import '../data/home_repository.dart';
@@ -19,6 +18,7 @@ class CustomerHomeScreen extends ConsumerStatefulWidget {
 
 class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
   final TextEditingController _searchController = TextEditingController();
+  int _selectedTabIndex = 0;
 
   @override
   void dispose() {
@@ -31,17 +31,17 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     final categoriesAsync = ref.watch(categoriesProvider);
     final techniciansAsync = ref.watch(availableTechniciansProvider);
     final selectedCat = ref.watch(selectedCategoryProvider);
-    final authState = ref.watch(authStateProvider);
     final activeJob = ref.watch(activeJobProvider);
     final mode = ref.watch(appModeProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/post-job'),
-        icon: const Icon(Icons.add_task_rounded),
-        label: const Text('Post Job'),
-      ),
+      floatingActionButton: _selectedTabIndex == 0
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push('/post-job'),
+              icon: const Icon(Icons.add_task_rounded),
+              label: const Text('Post Job'),
+            )
+          : null,
       appBar: AppBar(
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -52,13 +52,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
             ),
             Text(
               'වැඩකට කෙනෙක් • කෙනෙකුට වැඩක්',
-              style: TextStyle(fontSize: 11, color: Colors.white70),
+              style: TextStyle(fontSize: 11, color: Color(0xFF687A75)),
             ),
           ],
         ),
         centerTitle: false,
         actions: [
-          if (authState is AuthAuthenticated) const AccountAvatarButton(),
           PopupMenuButton<AppLanguage>(
             tooltip: 'Language',
             icon: const Icon(Icons.translate_rounded),
@@ -71,197 +70,287 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           ),
           TextButton.icon(
             onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
-            icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-            label: const Text(
-              'Worker Mode',
-              style: TextStyle(color: Colors.white, fontSize: 12),
-            ),
-          ),
-          IconButton(
-            tooltip: authState is AuthAuthenticated ? 'Sign Out' : 'Sign In',
-            icon: Icon(
-              authState is AuthAuthenticated
-                  ? Icons.logout_rounded
-                  : Icons.login_rounded,
-            ),
-            onPressed: () {
-              ref.read(authStateProvider.notifier).logout();
-            },
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: const Text('Worker', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(categoriesProvider);
-          ref.invalidate(availableTechniciansProvider);
-        },
-        child: CustomScrollView(
-          slivers: [
-            if (activeJob != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Card(
-                    color: const Color(0xFFE3F2FD),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.engineering_rounded,
-                        color: Color(0xFF0066FF),
-                      ),
-                      title: Text(
-                        'Active Job #${activeJob.id} • ${activeJob.status.label}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(activeJob.categoryName),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => context.push('/active-job'),
-                    ),
-                  ),
-                ),
-              ),
-            SliverToBoxAdapter(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                color: Colors.white,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _searchController,
-                      decoration: InputDecoration(
-                        hintText: 'Search plumber, electrician, AC repair...',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  ref
-                                      .read(searchQueryProvider.notifier)
-                                      .setQuery('');
-                                  setState(() {});
-                                },
-                              )
-                            : null,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                        ),
-                        filled: true,
-                        fillColor: const Color(0xFFF1F5F9),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                      onChanged: (val) => setState(() {}),
-                      onSubmitted: (val) {
-                        ref.read(searchQueryProvider.notifier).setQuery(val);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      height: 40,
-                      child: categoriesAsync.when(
-                        data: (cats) => ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: cats.length + 1,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) {
-                            if (index == 0) {
-                              final isSelected = selectedCat == null;
-                              return ChoiceChip(
-                                label: const Text('All Services'),
-                                selected: isSelected,
-                                onSelected: (_) => ref
-                                    .read(selectedCategoryProvider.notifier)
-                                    .select(null),
-                              );
-                            }
-                            final cat = cats[index - 1];
-                            final isSelected = selectedCat == cat.id;
-                            return ChoiceChip(
-                              label: Text(cat.nameEn),
-                              selected: isSelected,
-                              onSelected: (_) {
-                                ref
-                                    .read(selectedCategoryProvider.notifier)
-                                    .select(isSelected ? null : cat.id);
-                              },
-                            );
-                          },
-                        ),
-                        loading: () =>
-                            const Center(child: LinearProgressIndicator()),
-                        error: (_, __) => const SizedBox.shrink(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.all(16),
-              sliver: techniciansAsync.when(
-                data: (workers) {
-                  if (workers.isEmpty) {
-                    return const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.engineering_outlined,
-                              size: 56,
-                              color: Colors.grey,
+      body: _selectedTabIndex == 0
+          ? RefreshIndicator(
+              onRefresh: () async {
+                ref.invalidate(categoriesProvider);
+                ref.invalidate(availableTechniciansProvider);
+              },
+              child: CustomScrollView(
+                slivers: [
+                  if (activeJob != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: Card(
+                          color: Theme.of(context).colorScheme.primaryContainer,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.engineering_rounded,
+                              color: Theme.of(context).colorScheme.primary,
                             ),
-                            SizedBox(height: 12),
-                            Text(
-                              'No available workers found',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                            title: Text(
+                              'Active Job #${activeJob.id} • ${activeJob.status.label}',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(activeJob.categoryName),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => context.push('/active-job'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  SliverToBoxAdapter(
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                      color: Colors.white,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: _searchController,
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Search plumber, electrician, AC repair...',
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear_rounded),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        ref
+                                            .read(searchQueryProvider.notifier)
+                                            .setQuery('');
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                              ),
+                              filled: true,
+                              fillColor: const Color(0xFFF1F5F9),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
                               ),
                             ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Try clearing your search or selecting another category.',
-                              style: TextStyle(color: Colors.grey),
+                            onChanged: (val) => setState(() {}),
+                            onSubmitted: (val) {
+                              ref
+                                  .read(searchQueryProvider.notifier)
+                                  .setQuery(val);
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 40,
+                            child: categoriesAsync.when(
+                              data: (cats) => ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: cats.length + 1,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, index) {
+                                  if (index == 0) {
+                                    final isSelected = selectedCat == null;
+                                    return ChoiceChip(
+                                      label: const Text('All Services'),
+                                      selected: isSelected,
+                                      onSelected: (_) => ref
+                                          .read(
+                                            selectedCategoryProvider.notifier,
+                                          )
+                                          .select(null),
+                                    );
+                                  }
+                                  final cat = cats[index - 1];
+                                  final isSelected = selectedCat == cat.id;
+                                  return ChoiceChip(
+                                    label: Text(cat.nameEn),
+                                    selected: isSelected,
+                                    onSelected: (_) {
+                                      ref
+                                          .read(
+                                            selectedCategoryProvider.notifier,
+                                          )
+                                          .select(isSelected ? null : cat.id);
+                                    },
+                                  );
+                                },
+                              ),
+                              loading: () => const Center(
+                                child: LinearProgressIndicator(),
+                              ),
+                              error: (_, __) => const SizedBox.shrink(),
                             ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                  return SliverList.separated(
-                    itemCount: workers.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) => _WorkerCard(
-                      worker: workers[index],
-                      onInquire: () => _openInquirySheet(
-                        context,
-                        workers[index],
-                        selectedCat,
+                          ),
+                        ],
                       ),
                     ),
-                  );
-                },
-                loading: () => const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-                error: (err, _) => SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: Text('Error loading workers: $err')),
-                ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.all(16),
+                    sliver: techniciansAsync.when(
+                      data: (workers) {
+                        if (workers.isEmpty) {
+                          return const SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.engineering_outlined,
+                                    size: 56,
+                                    color: Colors.grey,
+                                  ),
+                                  SizedBox(height: 12),
+                                  Text(
+                                    'No available workers found',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    'Try clearing your search or selecting another category.',
+                                    style: TextStyle(color: Colors.grey),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+                        return SliverList.separated(
+                          itemCount: workers.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) => _WorkerCard(
+                            worker: workers[index],
+                            onInquire: () => _openInquirySheet(
+                              context,
+                              workers[index],
+                              selectedCat,
+                            ),
+                          ),
+                        );
+                      },
+                      loading: () => const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                      error: (err, _) => SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Text('Error loading workers: $err'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
+            )
+          : _selectedTabIndex == 1
+          ? _buildCustomerJobsTab(activeJob)
+          : const AccountTab(),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTabIndex,
+        onDestinationSelected: (index) {
+          setState(() => _selectedTabIndex = index);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.explore_outlined),
+            selectedIcon: Icon(Icons.explore_rounded),
+            label: 'Explore',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
+            label: 'My jobs',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Account',
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _buildCustomerJobsTab(ActiveJob? activeJob) {
+    if (activeJob == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.assignment_outlined,
+                size: 56,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'No active jobs yet',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Post a job request to connect with nearby workers.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () => context.push('/post-job'),
+                icon: const Icon(Icons.add_task_rounded),
+                label: const Text('Post a job'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('Your jobs', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: Icon(
+              Icons.engineering_rounded,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            title: Text(
+              'Job #${activeJob.id} • ${activeJob.status.label}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(activeJob.categoryName),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/active-job'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/post-job'),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Post another job'),
+        ),
+      ],
     );
   }
 
@@ -395,10 +484,11 @@ class _WorkerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).colorScheme.primary;
     final badgeColor = worker.verificationStatus == 'PRO'
         ? Colors.green
         : worker.verificationStatus == 'TRUSTED'
-        ? const Color(0xFF0066FF)
+        ? primaryColor
         : Colors.orange;
     final badgeLabel = worker.verificationStatus == 'PRO'
         ? 'PRO VERIFIED'
@@ -419,15 +509,13 @@ class _WorkerCard extends StatelessWidget {
               children: [
                 CircleAvatar(
                   radius: 24,
-                  backgroundColor: const Color(
-                    0xFF0066FF,
-                  ).withValues(alpha: 0.12),
+                  backgroundColor: primaryColor.withValues(alpha: 0.12),
                   child: Text(
                     worker.name.isNotEmpty ? worker.name[0].toUpperCase() : 'W',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 18,
-                      color: Color(0xFF0066FF),
+                      color: primaryColor,
                     ),
                   ),
                 ),
