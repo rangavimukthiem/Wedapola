@@ -42,7 +42,7 @@ class LocationService {
   }
 
   static Future<String> getAreaLabel(Position position) async {
-    final placemarks = await placemarkFromCoordinates(
+    final placemarks = await Geocoding().placemarkFromCoordinates(
       position.latitude,
       position.longitude,
     );

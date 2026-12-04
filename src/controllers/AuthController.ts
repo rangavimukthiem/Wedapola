@@ -43,6 +43,22 @@ export class AuthController {
             res.status(500).json({ error: 'Authentication failed' });
         }
     }
+
+    refresh(req: Request, res: Response): void {
+        const refreshToken = req.body?.refreshToken;
+        if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
+            res.status(400).json({ error: 'Refresh token is required' });
+            return;
+        }
+
+        const accessToken = authService.refreshAccessToken(refreshToken);
+        if (!accessToken) {
+            res.status(401).json({ error: 'Invalid or expired refresh token' });
+            return;
+        }
+
+        res.status(200).json({ accessToken });
+    }
 }
 
 export const authController = new AuthController();

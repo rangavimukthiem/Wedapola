@@ -1,14 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/auth_repository.dart';
+import 'auth_session_provider.dart';
 
-final authStateProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+final authStateProvider = NotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);
 
 abstract class AuthState {}
+
 class AuthInitial extends AuthState {}
+
 class AuthLoading extends AuthState {}
+
 class AuthAuthenticated extends AuthState {}
+
 class AuthGuest extends AuthState {}
+
 class AuthUnauthenticated extends AuthState {}
+
 class AuthError extends AuthState {
   final String message;
   AuthError(this.message);
@@ -17,6 +26,9 @@ class AuthError extends AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
+    ref.listen(authSessionExpiredProvider, (previous, expired) {
+      if (expired) state = AuthUnauthenticated();
+    });
     _checkInitialState();
     return AuthInitial();
   }
@@ -40,6 +52,7 @@ class AuthNotifier extends Notifier<AuthState> {
     state = AuthLoading();
     try {
       await repository.signInWithGoogle();
+      ref.read(authSessionExpiredProvider.notifier).reset();
       state = AuthAuthenticated();
     } catch (e) {
       state = AuthError(e.toString());
@@ -47,6 +60,7 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   void continueAsGuest() {
+    ref.read(authSessionExpiredProvider.notifier).reset();
     state = AuthGuest();
   }
 
@@ -55,6 +69,7 @@ class AuthNotifier extends Notifier<AuthState> {
     state = AuthLoading();
     try {
       await repository.signOut();
+      ref.read(authSessionExpiredProvider.notifier).reset();
       state = AuthUnauthenticated();
     } catch (e) {
       state = AuthUnauthenticated();

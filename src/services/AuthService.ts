@@ -109,6 +109,35 @@ export class AuthService {
 
         return { accessToken, refreshToken };
     }
+
+    refreshAccessToken(refreshToken: string): string | null {
+        let payload: string | jwt.JwtPayload;
+        try {
+            payload = jwt.verify(
+                refreshToken,
+                process.env.JWT_REFRESH_SECRET || 'dev_refresh_secret'
+            );
+        } catch (error) {
+            if (error instanceof jwt.JsonWebTokenError) {
+                return null;
+            }
+            throw error;
+        }
+
+        if (
+            typeof payload === 'string' ||
+            typeof payload.userId !== 'number' ||
+            typeof payload.role !== 'string'
+        ) {
+            return null;
+        }
+
+        return jwt.sign(
+            { userId: payload.userId, role: payload.role },
+            process.env.JWT_SECRET || 'dev_jwt_secret',
+            { expiresIn: '15m' }
+        );
+    }
 }
 
 export const authService = new AuthService();

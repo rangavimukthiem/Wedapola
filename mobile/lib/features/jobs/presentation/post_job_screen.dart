@@ -158,7 +158,7 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
               },
             ),
             loading: () => const LinearProgressIndicator(),
-            error: (_, __) => const Text('Using default Electrical category'),
+            error: (_, _) => const Text('Using default Electrical category'),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -172,33 +172,35 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _locationCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Detected area or landmark',
-              helperText: 'Automatically detected. Tap to correct if needed.',
-              prefixIcon: Icon(Icons.location_on_outlined),
-            ).copyWith(
-              helperText: _loadingLocation
-                  ? 'Getting your area from device location...'
-                  : _locationError ??
-                        'Automatically detected. Tap to correct if needed.',
-              helperStyle: _locationError == null
-                  ? null
-                  : TextStyle(color: Theme.of(context).colorScheme.error),
-              suffixIcon: _loadingLocation
-                  ? const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : IconButton(
-                      tooltip: 'Refresh device location',
-                      onPressed: _submitting ? null : _loadDeviceLocation,
-                      icon: const Icon(Icons.my_location_rounded),
-                    ),
-            ),
+            decoration:
+                const InputDecoration(
+                  labelText: 'Detected area or landmark',
+                  helperText:
+                      'Automatically detected. Tap to correct if needed.',
+                  prefixIcon: Icon(Icons.location_on_outlined),
+                ).copyWith(
+                  helperText: _loadingLocation
+                      ? 'Getting your area from device location...'
+                      : _locationError ??
+                            'Automatically detected. Tap to correct if needed.',
+                  helperStyle: _locationError == null
+                      ? null
+                      : TextStyle(color: Theme.of(context).colorScheme.error),
+                  suffixIcon: _loadingLocation
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : IconButton(
+                          tooltip: 'Refresh device location',
+                          onPressed: _submitting ? null : _loadDeviceLocation,
+                          icon: const Icon(Icons.my_location_rounded),
+                        ),
+                ),
           ),
           const SizedBox(height: 12),
           SwitchListTile(
