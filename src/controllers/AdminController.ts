@@ -22,6 +22,7 @@ export class AdminController {
             const stats = await adminService.getStats();
             res.status(200).json(stats);
         } catch (error: any) {
+            console.error('Admin stats error:', error);
             res.status(500).json({ error: 'Failed to retrieve stats' });
         }
     }
@@ -32,6 +33,7 @@ export class AdminController {
             const technicians = await adminService.getTechnicians(status as string, search as string);
             res.status(200).json(technicians);
         } catch (error: any) {
+            console.error('Admin technician list error:', error);
             res.status(500).json({ error: 'Failed to retrieve technicians' });
         }
     }
@@ -61,9 +63,10 @@ export class AdminController {
         } catch (error: any) {
             const notFound = error.message === 'KYC document not found';
             const unsupported = error.message === 'Unsupported KYC document type';
-            const status = notFound ? 404 : unsupported ? 400 : 500;
+            const unavailable = error.message === 'KYC document is unavailable from primary storage and its local backup';
+            const status = notFound ? 404 : unsupported ? 400 : unavailable ? 503 : 500;
             if (status === 500) console.error('KYC document retrieval error:', error);
-            res.status(status).json({ error: notFound || unsupported ? error.message : 'Failed to retrieve KYC document' });
+            res.status(status).json({ error: notFound || unsupported || unavailable ? error.message : 'Failed to retrieve KYC document' });
         }
     }
 
@@ -121,6 +124,7 @@ export class AdminController {
 
             res.status(201).json(result);
         } catch (error: any) {
+            console.error('Admin technician creation error:', error);
             res.status(500).json({ error: 'Failed to create technician' });
         }
     }
@@ -137,6 +141,7 @@ export class AdminController {
             const result = await adminService.updateTechnicianStatus(id, status);
             res.status(200).json(result);
         } catch (error: any) {
+            console.error('Admin technician status update error:', error);
             res.status(500).json({ error: 'Failed to update technician status' });
         }
     }
@@ -146,6 +151,7 @@ export class AdminController {
             const inquiries = await adminService.getInquiries();
             res.status(200).json(inquiries);
         } catch (error: any) {
+            console.error('Admin inquiry list error:', error);
             res.status(500).json({ error: 'Failed to retrieve inquiries' });
         }
     }
@@ -157,6 +163,7 @@ export class AdminController {
             const result = await adminService.updateInquiryStatus(id, status);
             res.status(200).json(result);
         } catch (error: any) {
+            console.error('Admin inquiry status update error:', error);
             res.status(500).json({ error: 'Failed to update inquiry status' });
         }
     }
@@ -166,6 +173,7 @@ export class AdminController {
             const reviews = await adminService.getQuarantinedReviews();
             res.status(200).json(reviews);
         } catch (error: any) {
+            console.error('Admin quarantined review list error:', error);
             res.status(500).json({ error: 'Failed to retrieve quarantined reviews' });
         }
     }
@@ -181,6 +189,7 @@ export class AdminController {
             const result = await adminService.updateReviewStatus(id, status);
             res.status(200).json(result);
         } catch (error: any) {
+            console.error('Admin review status update error:', error);
             res.status(500).json({ error: 'Failed to update review status' });
         }
     }

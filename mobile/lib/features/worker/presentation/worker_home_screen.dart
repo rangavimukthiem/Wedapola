@@ -187,7 +187,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Could not update availability: $error',
+                                      'Could not update availability: ${_errorMessage(error)}',
                                     ),
                                   ),
                                 );

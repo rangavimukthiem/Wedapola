@@ -32,6 +32,19 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   bool _saving = false;
   String? _uploadingDocument;
 
+  String _errorMessage(Object error) {
+    if (error is DioException) {
+      final responseData = error.response?.data;
+      if (responseData is Map && responseData['error'] is String) {
+        return responseData['error'] as String;
+      }
+      if (error.response == null) {
+        return 'Cannot reach the Wedapola API. Check your connection.';
+      }
+    }
+    return error.toString().replaceFirst('Exception: ', '');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -104,7 +117,11 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not upload $label: $error')),
+        SnackBar(
+          content: Text(
+            'Could not upload $label: ${_errorMessage(error)}',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _uploadingDocument = null);
@@ -172,7 +189,7 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
         context.pop();
       }
     } catch (error) {
-      if (mounted) _showMessage('Could not submit KYC: $error');
+      if (mounted) _showMessage('Could not submit KYC: ${_errorMessage(error)}');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

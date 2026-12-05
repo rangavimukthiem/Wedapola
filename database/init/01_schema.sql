@@ -82,6 +82,19 @@ CREATE TABLE IF NOT EXISTS technician_services (
     FOREIGN KEY (category_id) REFERENCES service_categories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS customer_inquiries (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    customer_name VARCHAR(255) NOT NULL,
+    customer_phone VARCHAR(50) NOT NULL,
+    category_id INT NULL,
+    technician_id INT NULL,
+    description TEXT NOT NULL,
+    urgency ENUM('LOW', 'MEDIUM', 'HIGH', 'EMERGENCY') DEFAULT 'MEDIUM',
+    city VARCHAR(100),
+    status ENUM('NEW', 'CONTACTED', 'RESOLVED', 'CANCELLED') DEFAULT 'NEW',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS service_requests (
     id INT AUTO_INCREMENT PRIMARY KEY,
     customer_id INT NOT NULL,

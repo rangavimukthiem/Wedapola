@@ -8,26 +8,63 @@ dotenv.config();
 
 export class S3StorageProvider implements StorageProvider {
     private s3: S3Client;
+    private endpoint?: string;
+    private providerType: string;
     private bucketName: string;
     private kycBucketName?: string;
     private publicDomain: string;
+    private accessKeyId: string;
+    private secretAccessKey: string;
 
     constructor() {
-        this.bucketName = process.env.S3_BUCKET_NAME || 'wedapola';
-        this.kycBucketName = process.env.S3_KYC_BUCKET_NAME;
-        this.publicDomain = process.env.S3_PUBLIC_DOMAIN || '';
+        this.providerType = (process.env.STORAGE_PROVIDER || 'local').trim().toLowerCase();
+        const accountId = process.env.R2_ACCOUNT_ID?.trim();
+        this.endpoint = this.providerType === 'r2' && accountId
+            ? `https://${accountId}.r2.cloudflarestorage.com`
+            : process.env.S3_ENDPOINT?.trim().replace(/\/+$/, '') || undefined;
+        this.bucketName = process.env.S3_BUCKET_NAME?.trim() || '';
+        this.kycBucketName = process.env.S3_KYC_BUCKET_NAME?.trim();
+        this.publicDomain = process.env.S3_PUBLIC_DOMAIN?.trim().replace(/\/+$/, '') || '';
+        this.accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim() || '';
+        this.secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim() || '';
         
         this.s3 = new S3Client({
             region: 'auto', // Cloudflare R2 uses 'auto'
-            endpoint: process.env.S3_ENDPOINT,
+            endpoint: this.endpoint,
             credentials: {
-                accessKeyId: process.env.S3_ACCESS_KEY_ID || '',
-                secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || ''
+                accessKeyId: this.accessKeyId,
+                secretAccessKey: this.secretAccessKey
             }
         });
     }
 
+    assertConfigured(): void {
+        if (!this.accessKeyId || !this.secretAccessKey || !this.bucketName || !this.publicDomain) {
+            throw new Error('S3-compatible storage requires access keys, S3_BUCKET_NAME, and S3_PUBLIC_DOMAIN');
+        }
+
+        if (this.providerType === 'r2') {
+            if (!this.endpoint) {
+                throw new Error('R2 requires R2_ACCOUNT_ID or S3_ENDPOINT');
+            }
+
+            const endpointUrl = new URL(this.endpoint);
+            if (
+                endpointUrl.protocol !== 'https:' ||
+                !/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i.test(endpointUrl.hostname)
+            ) {
+                throw new Error('R2 S3_ENDPOINT must use https://<account-id>.r2.cloudflarestorage.com');
+            }
+
+            const publicUrl = new URL(this.publicDomain);
+            if (publicUrl.protocol !== 'https:') {
+                throw new Error('S3_PUBLIC_DOMAIN must use HTTPS for R2');
+            }
+        }
+    }
+
     async upload(file: UploadedFile, entityType: string, entityId: string): Promise<StorageResult> {
+        this.assertConfigured();
         const isKyc = entityType.startsWith('kyc_');
         if (isKyc && (!this.kycBucketName || this.kycBucketName === this.bucketName)) {
             throw new Error('S3_KYC_BUCKET_NAME must be a dedicated private bucket for KYC uploads');
@@ -78,14 +115,10 @@ export class S3StorageProvider implements StorageProvider {
             return `${process.env.PUBLIC_STORAGE_BASE_URL || 'http://localhost:3000/storage'}/secure/${storageKey}`;
         }
 
-        // Public visibility: If there's a public domain configured (e.g. pub-xxxx.r2.dev), use it.
-        // Otherwise fallback to the endpoint path style.
-        if (this.publicDomain) {
-            return `${this.publicDomain}/${storageKey}`;
+        if (!this.publicDomain) {
+            throw new Error('S3_PUBLIC_DOMAIN must point to the public bucket custom domain');
         }
-        
-        // Path style access (often not public by default in R2 without a domain, but we construct it)
-        return `${process.env.S3_ENDPOINT}/${this.bucketName}/${storageKey}`;
+        return `${this.publicDomain}/${storageKey}`;
     }
 
     async exists(storageKey: string, storageBucket?: string | null): Promise<boolean> {

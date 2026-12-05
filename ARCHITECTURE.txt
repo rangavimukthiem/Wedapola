@@ -49,7 +49,9 @@ DATA AND FILES
    - File operations are abstracted behind StorageService and a provider
      interface. Local disk storage is the default; S3-compatible storage can
      be selected with STORAGE_PROVIDER. Upload metadata is recorded in
-     storage_files. Local files are served from /storage.
+     storage_files. Public local files are served from /storage; private KYC
+     files are excluded from static serving, mirrored to local storage when
+     S3 is primary, and admin reads retry that local copy if S3 fails.
    - Authentication verifies Google ID tokens, creates customer accounts and
      profiles as needed, then issues access and refresh JWTs. The mobile client
      currently attaches the access token; its 401 handler does not yet perform
@@ -83,10 +85,16 @@ KEY CONFIGURATION
    - DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD: MariaDB connection
    - GOOGLE_CLIENT_ID: Google ID-token audience
    - JWT_SECRET, JWT_REFRESH_SECRET: token signing keys
-   - STORAGE_PROVIDER, LOCAL_STORAGE_PATH: file storage selection and path
-   - S3_ENDPOINT, S3_BUCKET_NAME, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
-     S3_PUBLIC_DOMAIN: S3-compatible storage configuration
-   - See .env.example and docker-compose.yml for deployment defaults.
+   - STORAGE_PROVIDER: use r2 for Cloudflare R2, s3 for other S3-compatible
+     providers, or local for disk storage.
+   - R2_ACCOUNT_ID, S3_BUCKET_NAME, S3_KYC_BUCKET_NAME, S3_ACCESS_KEY_ID,
+     S3_SECRET_ACCESS_KEY, S3_PUBLIC_DOMAIN: R2 account, bucket, credentials,
+     and public bucket custom domain. The public domain must be configured on
+     the public R2 bucket; the KYC bucket must remain private.
+   - S3_ENDPOINT is optional for R2; when omitted it is derived from
+     R2_ACCOUNT_ID. The SDK region is fixed to auto.
+   - LOCAL_STORAGE_PATH: local storage path and persistent KYC backup location.
+   - See .env.example and docker-compose.yml for R2 configuration.
 
 CODE ORGANIZATION
 -----------------

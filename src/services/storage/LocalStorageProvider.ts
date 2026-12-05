@@ -47,6 +47,12 @@ export class LocalStorageProvider implements StorageProvider {
         };
     }
 
+    async writeBackup(storageKey: string, buffer: Buffer): Promise<void> {
+        const filePath = path.join(this.storagePath, storageKey);
+        await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+        await fs.promises.writeFile(filePath, buffer);
+    }
+
     async delete(storageKey: string): Promise<boolean> {
         const filePath = path.join(this.storagePath, storageKey);
         if (fs.existsSync(filePath)) {

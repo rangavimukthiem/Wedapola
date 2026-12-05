@@ -302,6 +302,7 @@
   async function loadStats() {
     try {
       const r = await af('/api/admin/stats'); const s = await r.json();
+      if(!r.ok) throw new Error(s.error||'Unable to load dashboard stats');
       document.getElementById('statsGrid').innerHTML = `
         <div class="stat-card"><div class="label">Total Workers</div><div class="value" style="color:var(--cyan)">${s.totalWorkers}</div><div class="sub">Registered</div></div>
         <div class="stat-card"><div class="label">Available Now</div><div class="value" style="color:var(--green)">${s.availableWorkers}</div></div>
@@ -311,7 +312,9 @@
         <div class="stat-card"><div class="label">Inquiries</div><div class="value" style="color:var(--purple)">${s.totalInquiries}</div></div>
         <div class="stat-card"><div class="label">Categories</div><div class="value" style="color:var(--amber)">${s.totalCategories}</div></div>
       `;
-    } catch(e) {}
+    } catch(e) {
+      document.getElementById('statsGrid').innerHTML = `<div class="stat-card" style="color:var(--red)">${esc(e.message||'Unable to load dashboard stats')}</div>`;
+    }
   }
 
   async function loadWorkers() {
@@ -322,6 +325,7 @@
       let url = '/api/admin/technicians?status='+encodeURIComponent(status);
       if(search) url += '&search='+encodeURIComponent(search);
       const r = await af(url); const list = await r.json();
+      if(!r.ok) throw new Error(list.error||'Unable to load workers');
       const tbody = document.getElementById('workersTable');
       if(!list||list.length===0){tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--muted)">No workers found.</td></tr>';return;}
       tbody.innerHTML = list.map(t=>{
@@ -343,7 +347,9 @@
           </div></td>
         </tr>`;
       }).join('');
-    } catch(e) {}
+    } catch(e) {
+      document.getElementById('workersTable').innerHTML = `<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--red)">${esc(e.message||'Unable to load workers')}</td></tr>`;
+    }
   }
 
   async function loadKyc() {
@@ -381,7 +387,10 @@
     const popup=window.open('about:blank','_blank');
     try {
       const r=await af('/api/admin/kyc/'+id+'/documents/'+encodeURIComponent(docType));
-      if(!r.ok) throw new Error('Document could not be loaded');
+      if(!r.ok) {
+        const data=await r.json();
+        throw new Error(data.error||'Document could not be loaded');
+      }
       const url=URL.createObjectURL(await r.blob());
       if(popup) popup.location.href=url;
       else { URL.revokeObjectURL(url); toast('Allow pop-ups to view the private document.'); }
@@ -409,6 +418,7 @@
     document.getElementById('inquiriesTable').innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px"><div class="spinner"></div></td></tr>';
     try {
       const r = await af('/api/admin/inquiries'); const list = await r.json();
+      if(!r.ok) throw new Error(list.error||'Unable to load inquiries');
       const tbody = document.getElementById('inquiriesTable');
       if(!list||list.length===0){tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted)">No inquiries yet.</td></tr>';return;}
       tbody.innerHTML = list.map(i=>{
@@ -432,23 +442,32 @@
           </div></td>
         </tr>`;
       }).join('');
-    } catch(e) {}
+    } catch(e) {
+      document.getElementById('inquiriesTable').innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--red)">${esc(e.message||'Unable to load inquiries')}</td></tr>`;
+    }
   }
 
   async function setStatus(id, status) {
     try {
       const r = await af('/api/admin/technicians/'+id+'/status', {method:'PATCH', body:JSON.stringify({status})});
       const data = await r.json();
+      if(!r.ok) throw new Error(data.error||'Failed to update status');
       toast(data.message||'Status updated');
       const ap = document.querySelector('.page.active')?.id;
       if(ap==='page-workers') loadWorkers();
       if(ap==='page-kyc') loadKyc();
       loadStats();
-    } catch(e) { toast('Failed to update status.'); }
+    } catch(e) { toast(e.message||'Failed to update status.'); }
   }
 
   async function updInq(id, status) {
-    try { await af('/api/admin/inquiries/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})}); toast('Updated to '+status); loadInquiries(); loadStats(); } catch(e) {}
+    try {
+      const r=await af('/api/admin/inquiries/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})});
+      const data=await r.json();
+      if(!r.ok) throw new Error(data.error||'Unable to update inquiry');
+      toast(data.message||'Updated to '+status);
+      loadInquiries(); loadStats();
+    } catch(e) { toast(e.message||'Unable to update inquiry'); }
   }
 
   async function loadCategoriesForModal() {
@@ -470,9 +489,9 @@
     try {
       const r = await af('/api/admin/technicians',{method:'POST',body:JSON.stringify(payload)});
       const data = await r.json();
-      if(data.success){closeAddWorker();toast('✅ '+data.message);loadWorkers();loadStats();}
-      else toast('Failed: '+(data.error||'Unknown error'));
-    } catch(e) { toast('Could not connect.'); }
+      if(!r.ok||!data.success) throw new Error(data.error||'Unable to register worker');
+      closeAddWorker();toast('✅ '+data.message);loadWorkers();loadStats();
+    } catch(e) { toast(e.message||'Unable to register worker'); }
   }
 
   function fwa(p){if(!p)return'94700000000';return p.replace(/[^0-9]/g,'').replace(/^0/,'94');}

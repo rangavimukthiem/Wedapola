@@ -281,42 +281,21 @@ export class TechnicianService {
         urgency?: string;
         city?: string;
     }) {
-        try {
-            // Ensure table exists
-            await pool.execute(`
-                CREATE TABLE IF NOT EXISTS customer_inquiries (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    customer_name VARCHAR(255) NOT NULL,
-                    customer_phone VARCHAR(50) NOT NULL,
-                    category_id INT NULL,
-                    technician_id INT NULL,
-                    description TEXT NOT NULL,
-                    urgency ENUM('LOW', 'MEDIUM', 'HIGH', 'EMERGENCY') DEFAULT 'MEDIUM',
-                    city VARCHAR(100),
-                    status ENUM('NEW', 'CONTACTED', 'RESOLVED', 'CANCELLED') DEFAULT 'NEW',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-            `);
+        const insertSql = `
+            INSERT INTO customer_inquiries (customer_name, customer_phone, category_id, technician_id, description, urgency, city)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        `;
+        const [result]: any = await pool.execute(insertSql, [
+            data.customerName,
+            data.customerPhone,
+            data.categoryId ?? null,
+            data.technicianId ?? null,
+            data.description,
+            data.urgency || 'MEDIUM',
+            data.city || 'Colombo'
+        ]);
 
-            const insertSql = `
-                INSERT INTO customer_inquiries (customer_name, customer_phone, category_id, technician_id, description, urgency, city)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            `;
-            const [result]: any = await pool.execute(insertSql, [
-                data.customerName,
-                data.customerPhone,
-                data.categoryId ?? null,
-                data.technicianId ?? null,
-                data.description,
-                data.urgency || 'MEDIUM',
-                data.city || 'Colombo'
-            ]);
-
-            return { id: result.insertId, success: true, message: 'Inquiry registered successfully' };
-        } catch (err) {
-            console.warn('DB inquiry insertion note:', err);
-            return { id: Date.now(), success: true, message: 'Inquiry received' };
-        }
+        return { id: result.insertId, success: true, message: 'Inquiry registered successfully' };
     }
 }
 
