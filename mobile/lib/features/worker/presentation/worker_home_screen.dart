@@ -30,6 +30,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   bool _loadingNearbyJobs = true;
   String? _nearbyJobsError;
   int _selectedTabIndex = 0;
+  int? _submittingQuoteId;
 
   @override
   void initState() {
@@ -96,8 +97,20 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
       final status = response.data is Map
           ? response.data['verification_status']?.toString()
           : null;
+      final isAvailable = response.data is Map
+          ? response.data['is_available']
+          : null;
       if (mounted && status != null) {
         await ref.read(appModeProvider.notifier).setWorkerKycStatus(status);
+      }
+      if (mounted && isAvailable != null) {
+        await ref
+            .read(appModeProvider.notifier)
+            .setWorkerAvailabilityFromServer(
+              isAvailable == true ||
+                  isAvailable == 1 ||
+                  isAvailable.toString() == '1',
+            );
       }
     } catch (error) {
       debugPrint('Could not refresh worker KYC status: $error');
@@ -109,6 +122,11 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     final mode = ref.watch(appModeProvider);
     final leads = ref.watch(workerLeadsProvider);
     final activeJob = ref.watch(activeJobProvider);
+    final kycApproved = const {
+      'BASIC_VERIFIED',
+      'TRUSTED',
+      'PRO',
+    }.contains(mode.workerKycStatus);
 
     return Scaffold(
       appBar: AppBar(
@@ -159,9 +177,23 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                 : 'Paused — hidden from search',
                           ),
                           value: mode.workerAvailable,
-                          onChanged: (v) => ref
-                              .read(appModeProvider.notifier)
-                              .toggleWorkerAvailability(v),
+                          onChanged: (v) async {
+                            try {
+                              await ref
+                                  .read(appModeProvider.notifier)
+                                  .toggleWorkerAvailability(v);
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Could not update availability: $error',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          },
                         ),
                         const Divider(),
                         Row(
@@ -332,13 +364,20 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                     ? Colors.green
                                     : null,
                               ),
-                              onPressed: lead.quoteSubmitted
+                              onPressed:
+                                  !kycApproved ||
+                                      lead.quoteSubmitted ||
+                                      _submittingQuoteId == lead.requestId
                                   ? null
-                                  : () => _openQuoteDialog(context, ref, lead),
+                                  : () => _openQuoteDialog(context, lead),
                               child: Text(
-                                lead.quoteSubmitted
+                                !kycApproved
+                                    ? 'Complete KYC to request quote'
+                                    : lead.quoteSubmitted
                                     ? '✓ Quote Sent'
-                                    : 'Send Price Quote + ETA',
+                                    : _submittingQuoteId == lead.requestId
+                                    ? 'Sending quote...'
+                                    : 'Request Quote',
                               ),
                             ),
                           ],
@@ -438,47 +477,133 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     );
   }
 
-  void _openQuoteDialog(BuildContext context, WidgetRef ref, OpenJobLead lead) {
+  Future<void> _openQuoteDialog(BuildContext context, OpenJobLead lead) async {
     final priceCtrl = TextEditingController(text: '2500');
+    final materialCtrl = TextEditingController(text: '0');
     final etaCtrl = TextEditingController(text: '30 mins');
+    final noteCtrl = TextEditingController();
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Quote for #${lead.requestId}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: priceCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Estimate (LKR)'),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Request quote for #${lead.requestId}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: priceCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Labor estimate (LKR)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: materialCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Materials estimate (LKR)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: etaCtrl,
+                  decoration: const InputDecoration(labelText: 'Arrival ETA'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Message (optional)',
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: etaCtrl,
-              decoration: const InputDecoration(labelText: 'Arrival ETA'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(minimumSize: const Size(100, 40)),
+              onPressed: () async {
+                final laborCost = double.tryParse(priceCtrl.text.trim());
+                final materialCost = double.tryParse(materialCtrl.text.trim());
+                if (laborCost == null ||
+                    !laborCost.isFinite ||
+                    laborCost <= 0 ||
+                    materialCost == null ||
+                    !materialCost.isFinite ||
+                    materialCost < 0 ||
+                    etaCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Enter a valid labor price, materials price, and ETA.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+
+                setState(() => _submittingQuoteId = lead.requestId);
+                try {
+                  final details = [
+                    'Arrival ETA: ${etaCtrl.text.trim()}',
+                    if (noteCtrl.text.trim().isNotEmpty) noteCtrl.text.trim(),
+                  ].join('\n');
+                  await ref
+                      .read(workerLeadsProvider.notifier)
+                      .submitQuote(
+                        requestId: lead.requestId,
+                        laborCost: laborCost,
+                        materialCost: materialCost,
+                        description: details,
+                      );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Quote sent successfully.')),
+                    );
+                  }
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          error is DioException &&
+                                  error.response?.data is Map &&
+                                  error.response?.data['error'] is String
+                              ? error.response!.data['error'] as String
+                              : 'Could not send quote: $error',
+                        ),
+                      ),
+                    );
+                  }
+                } finally {
+                  if (mounted) {
+                    setState(() => _submittingQuoteId = null);
+                  }
+                }
+              },
+              child: const Text('Send Quote'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(minimumSize: const Size(100, 40)),
-            onPressed: () {
-              ref.read(workerLeadsProvider.notifier).markQuoted(lead.requestId);
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Quote LKR ${priceCtrl.text} sent!')),
-              );
-            },
-            child: const Text('Send Quote'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      priceCtrl.dispose();
+      materialCtrl.dispose();
+      etaCtrl.dispose();
+      noteCtrl.dispose();
+    }
   }
 }

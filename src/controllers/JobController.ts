@@ -70,10 +70,26 @@ export class JobController {
             const requestId = parseInt(req.params.id as string, 10);
             const data = req.body;
 
+            const laborCost = Number(data.laborCost);
+            const materialCost = data.materialCost === undefined ? 0 : Number(data.materialCost);
+            if (!Number.isInteger(requestId) || requestId < 1 ||
+                !Number.isFinite(laborCost) || laborCost <= 0 || laborCost > 99999999.99 ||
+                !Number.isFinite(materialCost) || materialCost < 0 || materialCost > 99999999.99 ||
+                laborCost + materialCost > 99999999.99 ||
+                (data.description !== undefined &&
+                    (typeof data.description !== 'string' || data.description.length > 5000))) {
+                res.status(400).json({ error: 'A valid labor price, materials price, and quote message are required' });
+                return;
+            }
             const quote = await jobService.submitQuote(technicianId, requestId, data);
             res.status(201).json(quote);
         } catch (error: any) {
-            res.status(500).json({ error: error.message || 'Failed to submit quote' });
+            const message = error.message || 'Failed to submit quote';
+            const status = message.includes('KYC must be approved') ? 403
+                : message === 'Request not found' ? 404
+                : message.includes('already submitted') || message.includes('no longer accepting') ? 409
+                : 500;
+            res.status(status).json({ error: message });
         }
     }
 

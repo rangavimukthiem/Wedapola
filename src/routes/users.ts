@@ -13,6 +13,8 @@ const avatarUpload = multer({
 router.use(authenticateToken);
 
 router.get('/me', userController.getMe.bind(userController));
+router.put('/me/profile', userController.updateProfileName.bind(userController));
+router.put('/me/availability', userController.updateAvailability.bind(userController));
 router.post('/me/avatar', (req, res, next) => {
     avatarUpload(req, res, (error) => {
         if (!error) {

@@ -1,5 +1,6 @@
-import 'package:go_router/go_router.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../features/auth/providers/app_mode_provider.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/presentation/login_screen.dart';
@@ -10,14 +11,22 @@ import '../../features/worker/presentation/worker_home_screen.dart';
 import '../../features/worker/presentation/worker_kyc_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateProvider);
-  final mode = ref.watch(appModeProvider);
+  final refreshListenable = _RouterRefreshListenable();
+  ref.listen(authStateProvider, (previous, next) {
+    refreshListenable.refresh();
+  });
+  ref.listen(appModeProvider, (previous, next) {
+    refreshListenable.refresh();
+  });
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/login',
+    refreshListenable: refreshListenable,
     redirect: (context, state) {
+      final authState = ref.read(authStateProvider);
       final isLoggingIn = state.matchedLocation == '/login';
-      final canAccessHome = authState is AuthAuthenticated || authState is AuthGuest;
+      final canAccessHome =
+          authState is AuthAuthenticated || authState is AuthGuest;
 
       if (!canAccessHome && !isLoggingIn) return '/login';
       if (canAccessHome && isLoggingIn) return '/';
@@ -25,14 +34,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/',
-        builder: (context, state) =>
-            mode.role == AppRole.worker ? const WorkerHomeScreen() : const CustomerHomeScreen(),
+        builder: (context, state) {
+          return Consumer(
+            builder: (context, ref, child) {
+              final role = ref.watch(appModeProvider).role;
+              return role == AppRole.worker
+                  ? const WorkerHomeScreen()
+                  : const CustomerHomeScreen();
+            },
+          );
+        },
       ),
       GoRoute(
         path: '/post-job',
@@ -48,4 +62,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(() {
+    router.dispose();
+    refreshListenable.dispose();
+  });
+  return router;
 });
+
+class _RouterRefreshListenable extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}

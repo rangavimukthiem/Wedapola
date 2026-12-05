@@ -94,6 +94,40 @@ export class UserController {
         }
     }
 
+    async updateProfileName(req: AuthRequest, res: Response): Promise<void> {
+        const name = req.body?.name;
+        if (typeof name !== 'string' || !name.trim() || name.trim().length > 255) {
+            res.status(400).json({ error: 'Name must be between 1 and 255 characters' });
+            return;
+        }
+        try {
+            const profile = await userService.updateProfileName(
+                req.user!.userId,
+                name.trim(),
+                req.user!.activeRole
+            );
+            res.status(200).json(profile);
+        } catch (error: any) {
+            res.status(error.message === 'User not found' ? 404 : 500)
+                .json({ error: error.message || 'Failed to update profile name' });
+        }
+    }
+
+    async updateAvailability(req: AuthRequest, res: Response): Promise<void> {
+        const isAvailable = req.body?.isAvailable;
+        if (typeof isAvailable !== 'boolean') {
+            res.status(400).json({ error: 'isAvailable must be a boolean' });
+            return;
+        }
+        try {
+            await userService.updateTechnicianAvailability(req.user!.userId, isAvailable);
+            res.status(200).json({ success: true, isAvailable });
+        } catch (error: any) {
+            res.status(error.message === 'Technician profile not found' ? 404 : 500)
+                .json({ error: error.message || 'Failed to update availability' });
+        }
+    }
+
     async updateTechnicianProfile(req: AuthRequest, res: Response): Promise<void> {
         try {
             const userId = req.user!.userId;

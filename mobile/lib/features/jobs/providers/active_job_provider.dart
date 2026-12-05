@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../../core/auth/account_scope.dart';
 import '../../../core/network/api_client.dart';
 import '../data/job_models.dart';
 
@@ -15,6 +17,7 @@ final workerLeadsProvider =
 
 class ActiveJobNotifier extends Notifier<ActiveJob?> {
   static const _cacheKey = 'wedapola_cached_active_job';
+  final _secureStorage = const FlutterSecureStorage();
 
   @override
   ActiveJob? build() {
@@ -25,7 +28,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
   Future<void> _restoreFromCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_cacheKey);
+      final scope = await currentAccountScope(_secureStorage);
+      final raw = prefs.getString('${_cacheKey}_$scope');
       if (raw != null && raw.isNotEmpty) {
         state = ActiveJob.fromJson(jsonDecode(raw));
       }
@@ -35,10 +39,11 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
   Future<void> _saveToCache(ActiveJob? job) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final scope = await currentAccountScope(_secureStorage);
       if (job == null) {
-        await prefs.remove(_cacheKey);
+        await prefs.remove('${_cacheKey}_$scope');
       } else {
-        await prefs.setString(_cacheKey, jsonEncode(job.toJson()));
+        await prefs.setString('${_cacheKey}_$scope', jsonEncode(job.toJson()));
       }
     } catch (_) {}
   }
@@ -238,7 +243,22 @@ class WorkerLeadsNotifier extends Notifier<List<OpenJobLead>> {
         .toList();
   }
 
-  void markQuoted(int requestId) {
+  Future<void> submitQuote({
+    required int requestId,
+    required double laborCost,
+    required double materialCost,
+    required String description,
+  }) async {
+    await ref
+        .read(dioProvider)
+        .post(
+          '/requests/$requestId/quotes',
+          data: {
+            'laborCost': laborCost,
+            'materialCost': materialCost,
+            'description': description,
+          },
+        );
     state = [
       for (final lead in state)
         if (lead.requestId == requestId)

@@ -18,10 +18,11 @@ class AuthRepository {
     scopes: ['email', 'profile'],
     // The web implementation needs the OAuth client ID directly. This is
     // the same web client used as the server client ID on mobile.
-    clientId: '990301540746-be3j9ku5asfm8tevj4pv2seltmf6rf92.apps.googleusercontent.com',
-    serverClientId: '990301540746-r2mfv50lmudr9pto5hgocd70il4vtd0q.apps.googleusercontent.com',
+    clientId:
+        '990301540746-be3j9ku5asfm8tevj4pv2seltmf6rf92.apps.googleusercontent.com',
+    serverClientId:
+        '990301540746-r2mfv50lmudr9pto5hgocd70il4vtd0q.apps.googleusercontent.com',
   );
-
 
   AuthRepository({required this.dio, required this.storage});
 
@@ -33,27 +34,48 @@ class AuthRepository {
         throw Exception("Sign in aborted");
       }
 
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
       final String? idToken = googleAuth.idToken;
 
       if (idToken == null) {
         throw Exception("Failed to get ID token from Google");
       }
 
-      // Send token to our backend
-      final response = await dio.post('/auth/google', data: {
-        'token': idToken,
-      });
+      late final Response<dynamic> response;
+      try {
+        response = await dio.post('/auth/google', data: {'token': idToken});
+      } on DioException catch (error) {
+        if (!_isExpiredGoogleToken(
+          error.response?.statusCode,
+          error.response?.data,
+        )) {
+          rethrow;
+        }
+        await _googleSignIn.signOut();
+        final freshUser = await _googleSignIn.signIn();
+        if (freshUser == null) {
+          throw Exception("Fresh Google sign-in was canceled");
+        }
+        final freshIdToken = (await freshUser.authentication).idToken;
+        if (freshIdToken == null) {
+          throw Exception("Google did not provide a fresh ID token");
+        }
+        response = await dio.post(
+          '/auth/google',
+          data: {'token': freshIdToken},
+        );
+      }
 
       if (response.statusCode == 200) {
         final data = response.data;
         final accessToken = data['tokens']['accessToken'];
         final refreshToken = data['tokens']['refreshToken'];
-        
+
         // Securely store tokens
         await storage.write(key: 'access_token', value: accessToken);
         await storage.write(key: 'refresh_token', value: refreshToken);
-        
+
         // Optionally store user info or role
         // ...
       } else {
@@ -63,8 +85,8 @@ class AuthRepository {
       final status = e.response?.statusCode;
       if (status == 401 || status == 400) {
         throw Exception(
-          'Google token was rejected. Check that the backend GOOGLE_CLIENT_ID '
-          'matches the mobile server client ID.',
+          'Google sign-in was rejected. Please try again and verify the backend '
+          'GOOGLE_CLIENT_ID matches the mobile server client ID.',
         );
       }
       if (e.response == null) {
@@ -77,6 +99,12 @@ class AuthRepository {
     } catch (e) {
       rethrow;
     }
+  }
+
+  bool _isExpiredGoogleToken(int? statusCode, dynamic responseData) {
+    return statusCode == 401 &&
+        responseData is Map &&
+        responseData['code'] == 'GOOGLE_ID_TOKEN_EXPIRED';
   }
 
   Future<void> signOut() async {

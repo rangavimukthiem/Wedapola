@@ -74,6 +74,11 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       appBar: AppBar(
         title: Text('Job #${job.id} • ${isWorker ? "Worker" : "Client"}'),
         actions: [
+          IconButton(
+            tooltip: 'Back to home',
+            onPressed: () => context.go('/'),
+            icon: const Icon(Icons.home_rounded),
+          ),
           TextButton.icon(
             onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
             icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),

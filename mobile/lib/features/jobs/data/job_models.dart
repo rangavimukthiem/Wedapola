@@ -131,6 +131,10 @@ class OpenJobLead {
           nearHazard == 1 ||
           nearHazard?.toString() == '1',
       urgency: json['urgency']?.toString() ?? 'MEDIUM',
+      quoteSubmitted:
+          json['quote_submitted'] == true ||
+          json['quote_submitted'] == 1 ||
+          json['quote_submitted']?.toString() == '1',
     );
   }
 

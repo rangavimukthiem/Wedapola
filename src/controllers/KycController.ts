@@ -28,7 +28,7 @@ export class KycController {
     async getStatus(req: AuthRequest, res: Response): Promise<void> {
         try {
             const [rows]: any = await pool.execute(
-                `SELECT verification_status, kyc_rejection_reason, kyc_submitted_at,
+                `SELECT verification_status, kyc_rejection_reason, kyc_submitted_at, is_available,
                         nic_front_key IS NOT NULL AS has_nic_front,
                         nic_back_key IS NOT NULL AS has_nic_back,
                         selfie_key IS NOT NULL AS has_selfie

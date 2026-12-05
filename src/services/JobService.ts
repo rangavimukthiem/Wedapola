@@ -76,8 +76,13 @@ export class JobService {
             if (!location) {
                 throw new Error('Current GPS location is required to find nearby jobs');
             }
+            const technicianId = await this.getTechnicianProfileId(userId);
             const [rows]: any = await pool.execute(
                 `SELECT sr.*, sc.name_en AS category_name_en, sc.name_si AS category_name_si,
+                        EXISTS(
+                            SELECT 1 FROM quotes q
+                            WHERE q.request_id = sr.id AND q.technician_id = ?
+                        ) AS quote_submitted,
                         ROUND(
                             6371 * ACOS(LEAST(1.0, GREATEST(-1.0,
                                 COS(RADIANS(?)) * COS(RADIANS(sr.latitude)) *
@@ -89,10 +94,11 @@ export class JobService {
                  FROM service_requests sr
                  JOIN service_categories sc ON sr.category_id = sc.id
                  WHERE sr.status IN ('REQUESTED', 'QUOTED')
+                   AND (sr.target_technician_id IS NULL OR sr.target_technician_id = ?)
                  HAVING distance_km <= ?
                  ORDER BY distance_km ASC, sr.created_at DESC
                  LIMIT 50`,
-                [location.latitude, location.longitude, location.latitude, location.radiusKm]
+                [technicianId, location.latitude, location.longitude, location.latitude, technicianId, location.radiusKm]
             );
             return rows;
         }
@@ -108,9 +114,29 @@ export class JobService {
         if (!['BASIC_VERIFIED', 'TRUSTED', 'PRO'].includes(workerRows[0]?.verification_status)) {
             throw new Error('Worker KYC must be approved before submitting quotes');
         }
-        const laborCost = parseFloat(data.laborCost);
-        const materialCost = parseFloat(data.materialCost || 0);
+        const [requestRows]: any = await pool.execute(
+            `SELECT id, status, target_technician_id FROM service_requests WHERE id = ?`,
+            [requestId]
+        );
+        if (requestRows.length === 0) throw new Error('Request not found');
+        if (!['REQUESTED', 'QUOTED'].includes(requestRows[0].status)) {
+            throw new Error('This request is no longer accepting quotes');
+        }
+        if (requestRows[0].target_technician_id &&
+            requestRows[0].target_technician_id !== technicianId) {
+            throw new Error('This request is no longer accepting quotes');
+        }
+        const [existingQuotes]: any = await pool.execute(
+            'SELECT id FROM quotes WHERE request_id = ? AND technician_id = ? LIMIT 1',
+            [requestId, technicianId]
+        );
+        if (existingQuotes.length > 0) {
+            throw new Error('You have already submitted a quote for this request');
+        }
+        const laborCost = Number(data.laborCost);
+        const materialCost = data.materialCost === undefined ? 0 : Number(data.materialCost);
         const total = laborCost + materialCost;
+        if (!Number.isFinite(total)) throw new Error('Quote total is invalid');
 
         const query = `
             INSERT INTO quotes (request_id, technician_id, labor_cost, material_cost, total, description, estimated_duration_hours, available_time)
@@ -123,7 +149,9 @@ export class JobService {
             laborCost,
             materialCost,
             total,
-            data.description || null,
+            typeof data.description === 'string' && data.description.trim()
+                ? data.description.trim()
+                : null,
             data.estimatedDurationHours || null,
             data.availableTime || null
         ]);

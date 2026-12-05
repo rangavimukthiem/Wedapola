@@ -1,5 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/auth/account_scope.dart';
+import '../../../core/network/api_client.dart';
 
 enum AppRole { client, worker }
 
@@ -52,7 +56,9 @@ class AppModeState {
   }
 }
 
-final appModeProvider = NotifierProvider<AppModeNotifier, AppModeState>(AppModeNotifier.new);
+final appModeProvider = NotifierProvider<AppModeNotifier, AppModeState>(
+  AppModeNotifier.new,
+);
 
 class AppModeNotifier extends Notifier<AppModeState> {
   static const _roleKey = 'wedapola_role';
@@ -60,6 +66,7 @@ class AppModeNotifier extends Notifier<AppModeState> {
   static const _onboardKey = 'wedapola_onboard_done';
   static const _availKey = 'wedapola_worker_avail';
   static const _kycKey = 'wedapola_worker_kyc';
+  final _secureStorage = const FlutterSecureStorage();
 
   @override
   AppModeState build() {
@@ -67,33 +74,39 @@ class AppModeNotifier extends Notifier<AppModeState> {
     return const AppModeState();
   }
 
+  Future<void> reloadForCurrentAccount() => _load();
+
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final roleStr = prefs.getString(_roleKey);
-      final langStr = prefs.getString(_langKey);
-      final onboard = prefs.getBool(_onboardKey) ?? false;
-      final avail = prefs.getBool(_availKey) ?? true;
-      final kyc = prefs.getString(_kycKey) ?? 'PENDING';
+      final scope = await currentAccountScope(_secureStorage);
+      final roleStr = prefs.getString('${_roleKey}_$scope');
+      final langStr = prefs.getString('${_langKey}_$scope');
+      final onboard = prefs.getBool('${_onboardKey}_$scope') ?? false;
+      final avail = prefs.getBool('${_availKey}_$scope') ?? true;
+      final kyc = prefs.getString('${_kycKey}_$scope') ?? 'PENDING';
 
       state = state.copyWith(
         role: roleStr == 'worker' ? AppRole.worker : AppRole.client,
         language: langStr == 'si'
             ? AppLanguage.si
             : langStr == 'ta'
-                ? AppLanguage.ta
-                : AppLanguage.en,
+            ? AppLanguage.ta
+            : AppLanguage.en,
         onboardingDone: onboard,
         workerAvailable: avail,
         workerKycStatus: kyc,
       );
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Could not load preferences for the current account: $error');
+    }
   }
 
   Future<void> setRole(AppRole role) async {
     state = state.copyWith(role: role);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_roleKey, role.name);
+    final scope = await currentAccountScope(_secureStorage);
+    await prefs.setString('${_roleKey}_$scope', role.name);
   }
 
   Future<void> toggleRole() async {
@@ -104,26 +117,37 @@ class AppModeNotifier extends Notifier<AppModeState> {
   Future<void> setLanguage(AppLanguage lang) async {
     state = state.copyWith(language: lang);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_langKey, lang.code);
+    final scope = await currentAccountScope(_secureStorage);
+    await prefs.setString('${_langKey}_$scope', lang.code);
   }
 
   Future<void> completeOnboarding(AppRole role, AppLanguage lang) async {
     state = state.copyWith(role: role, language: lang, onboardingDone: true);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_roleKey, role.name);
-    await prefs.setString(_langKey, lang.code);
-    await prefs.setBool(_onboardKey, true);
+    final scope = await currentAccountScope(_secureStorage);
+    await prefs.setString('${_roleKey}_$scope', role.name);
+    await prefs.setString('${_langKey}_$scope', lang.code);
+    await prefs.setBool('${_onboardKey}_$scope', true);
   }
 
   Future<void> toggleWorkerAvailability(bool available) async {
+    await ref
+        .read(dioProvider)
+        .put('/users/me/availability', data: {'isAvailable': available});
+    await setWorkerAvailabilityFromServer(available);
+  }
+
+  Future<void> setWorkerAvailabilityFromServer(bool available) async {
     state = state.copyWith(workerAvailable: available);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_availKey, available);
+    final scope = await currentAccountScope(_secureStorage);
+    await prefs.setBool('${_availKey}_$scope', available);
   }
 
   Future<void> setWorkerKycStatus(String status) async {
     state = state.copyWith(workerKycStatus: status);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kycKey, status);
+    final scope = await currentAccountScope(_secureStorage);
+    await prefs.setString('${_kycKey}_$scope', status);
   }
 }

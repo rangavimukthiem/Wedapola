@@ -75,6 +75,46 @@ export class UserService {
         return this.getUserProfile(userId, 'CUSTOMER');
     }
 
+    async updateProfileName(userId: number, name: string, role: string) {
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [userRows]: any = await connection.execute(
+                'SELECT id FROM users WHERE id = ? FOR UPDATE',
+                [userId]
+            );
+            if (userRows.length === 0) throw new Error('User not found');
+
+            await connection.execute(
+                'UPDATE customer_profiles SET name = ? WHERE user_id = ?',
+                [name, userId]
+            );
+            await connection.execute(
+                'UPDATE technician_profiles SET name = ? WHERE user_id = ?',
+                [name, userId]
+            );
+            await connection.commit();
+            return this.getUserProfile(userId, role);
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
+    }
+
+    async updateTechnicianAvailability(userId: number, isAvailable: boolean) {
+        const [profiles]: any = await pool.execute(
+            'SELECT id FROM technician_profiles WHERE user_id = ? LIMIT 1',
+            [userId]
+        );
+        if (profiles.length === 0) throw new Error('Technician profile not found');
+        await pool.execute(
+            'UPDATE technician_profiles SET is_available = ? WHERE user_id = ?',
+            [isAvailable ? 1 : 0, userId]
+        );
+    }
+
     async updateTechnicianProfile(userId: number, data: any) {
         // Find existing or insert new profile
         const [existing]: any = await pool.execute('SELECT id FROM technician_profiles WHERE user_id = ?', [userId]);

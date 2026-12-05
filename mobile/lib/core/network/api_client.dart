@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/auth/providers/auth_session_provider.dart';
+import '../auth/account_scope.dart';
 
 final secureStorageProvider = Provider((ref) => const FlutterSecureStorage());
 
@@ -41,8 +42,9 @@ final dioProvider = Provider<Dio>((ref) {
           options.headers['Authorization'] = 'Bearer $token';
         }
         final preferences = await SharedPreferences.getInstance();
+        final scope = await currentAccountScope(storage);
         options.headers['X-App-Mode'] =
-            preferences.getString('wedapola_role') == 'worker'
+            preferences.getString('wedapola_role_$scope') == 'worker'
             ? 'worker'
             : 'client';
         handler.next(options);

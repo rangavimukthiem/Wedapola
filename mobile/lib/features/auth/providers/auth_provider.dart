@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/auth_repository.dart';
 import 'auth_session_provider.dart';
+import 'app_mode_provider.dart';
+import '../../jobs/providers/active_job_provider.dart';
+import '../../home/providers/home_provider.dart';
 
 final authStateProvider = NotifierProvider<AuthNotifier, AuthState>(
   AuthNotifier.new,
@@ -53,6 +56,12 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await repository.signInWithGoogle();
       ref.read(authSessionExpiredProvider.notifier).reset();
+      await ref.read(appModeProvider.notifier).reloadForCurrentAccount();
+      ref.invalidate(activeJobProvider);
+      ref.invalidate(workerLeadsProvider);
+      ref.invalidate(availableTechniciansProvider);
+      ref.invalidate(selectedCategoryProvider);
+      ref.invalidate(searchQueryProvider);
       state = AuthAuthenticated();
     } catch (e) {
       state = AuthError(e.toString());
@@ -70,6 +79,12 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await repository.signOut();
       ref.read(authSessionExpiredProvider.notifier).reset();
+      await ref.read(appModeProvider.notifier).reloadForCurrentAccount();
+      ref.invalidate(activeJobProvider);
+      ref.invalidate(workerLeadsProvider);
+      ref.invalidate(availableTechniciansProvider);
+      ref.invalidate(selectedCategoryProvider);
+      ref.invalidate(searchQueryProvider);
       state = AuthUnauthenticated();
     } catch (e) {
       state = AuthUnauthenticated();

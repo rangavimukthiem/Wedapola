@@ -39,7 +39,18 @@ export class AuthController {
                 tokens
             });
         } catch (error) {
-            console.error('Login error:', error);
+            const message = error instanceof Error ? error.message : '';
+            if (message.includes('Token used too late')) {
+                res.status(401).json({
+                    error: 'Google ID token expired. Please sign in again.',
+                    code: 'GOOGLE_ID_TOKEN_EXPIRED'
+                });
+                return;
+            }
+            console.error(
+                'Login error:',
+                error instanceof Error ? error.name : 'Unknown error'
+            );
             res.status(500).json({ error: 'Authentication failed' });
         }
     }
