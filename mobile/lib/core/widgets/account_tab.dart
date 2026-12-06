@@ -6,6 +6,7 @@ import '../network/api_client.dart';
 import '../../features/auth/providers/app_mode_provider.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import 'account_avatar_button.dart';
+import 'role_switch_action.dart';
 
 class AccountTab extends ConsumerWidget {
   const AccountTab({super.key});
@@ -28,12 +29,14 @@ class AccountTab extends ConsumerWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.work_outline_rounded),
-                title: const Text('App mode'),
-                subtitle: Text(
-                  mode.role == AppRole.client ? 'Customer' : 'Worker',
+                title: Text(
+                  mode.role == AppRole.client ? 'Offer your services' : 'Find a service',
                 ),
-                trailing: const Icon(Icons.swap_horiz_rounded),
-                onTap: () => ref.read(appModeProvider.notifier).toggleRole(),
+                subtitle: Text(
+                  'Currently using Wedapola as a ${mode.role == AppRole.client ? 'customer' : 'worker'}',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showRoleSwitchAction(context, ref),
               ),
               const Divider(height: 1, indent: 56),
               ListTile(

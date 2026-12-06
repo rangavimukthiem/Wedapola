@@ -57,6 +57,22 @@ async function migrate() {
         );
       }
     }
+    for (const [columnName, definition] of [
+      ['latitude', 'DECIMAL(10, 8) NULL AFTER avatar_url'],
+      ['longitude', 'DECIMAL(11, 8) NULL AFTER latitude'],
+    ]) {
+      const [columns] = await connection.execute(
+        `SELECT COUNT(*) AS count
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'customer_profiles' AND COLUMN_NAME = ?`,
+        [database, columnName]
+      );
+      if (columns[0].count === 0) {
+        await connection.query(
+          `ALTER TABLE customer_profiles ADD COLUMN ${columnName} ${definition}`
+        );
+      }
+    }
     const [locationLabelColumn] = await connection.execute(
       `SELECT COUNT(*) AS count
        FROM information_schema.COLUMNS

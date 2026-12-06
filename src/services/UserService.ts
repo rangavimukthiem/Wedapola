@@ -103,6 +103,33 @@ export class UserService {
         }
     }
 
+    async completeOnboarding(userId: number, name: string, phone: string, latitude: number, longitude: number) {
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [userRows]: any = await connection.execute(
+                'SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]
+            );
+            if (userRows.length === 0) throw new Error('User not found');
+            await connection.execute('UPDATE users SET phone = ? WHERE id = ?', [phone, userId]);
+            await connection.execute(
+                'UPDATE customer_profiles SET name = ?, phone = ?, latitude = ?, longitude = ? WHERE user_id = ?',
+                [name, phone, latitude, longitude, userId]
+            );
+            await connection.execute(
+                'UPDATE technician_profiles SET name = ?, phone = ?, latitude = ?, longitude = ? WHERE user_id = ?',
+                [name, phone, latitude, longitude, userId]
+            );
+            await connection.commit();
+            return this.getUserProfile(userId, 'CUSTOMER');
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
+    }
+
     async updateTechnicianAvailability(userId: number, isAvailable: boolean) {
         const [profiles]: any = await pool.execute(
             'SELECT id FROM technician_profiles WHERE user_id = ? LIMIT 1',

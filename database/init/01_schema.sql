@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS customer_profiles (
     name VARCHAR(255) NOT NULL,
     phone VARCHAR(50),
     avatar_url VARCHAR(255),
+    latitude DECIMAL(10, 8),
+    longitude DECIMAL(11, 8),
     rating DECIMAL(3, 2) DEFAULT 5.00,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

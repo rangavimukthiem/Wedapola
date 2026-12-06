@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../data/job_models.dart';
 import '../providers/active_job_provider.dart';
@@ -118,10 +119,10 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
             icon: const Icon(Icons.home_rounded),
           ),
           TextButton.icon(
-            onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
+            onPressed: () => showRoleSwitchAction(context, ref),
             icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
             label: Text(
-              isWorker ? 'Worker Mode' : 'Client Mode',
+              isWorker ? 'Find a service' : 'Offer services',
               style: const TextStyle(color: Colors.white, fontSize: 12),
             ),
           ),

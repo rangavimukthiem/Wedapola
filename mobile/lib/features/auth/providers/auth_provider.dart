@@ -17,6 +17,8 @@ class AuthLoading extends AuthState {}
 
 class AuthAuthenticated extends AuthState {}
 
+class AuthProfileSetupRequired extends AuthState {}
+
 class AuthGuest extends AuthState {}
 
 class AuthUnauthenticated extends AuthState {}
@@ -41,7 +43,7 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final isLoggedIn = await repository.isLoggedIn();
       if (isLoggedIn) {
-        state = AuthAuthenticated();
+        state = await _profileNeedsSetup() ? AuthProfileSetupRequired() : AuthAuthenticated();
       } else {
         state = AuthUnauthenticated();
       }
@@ -62,16 +64,27 @@ class AuthNotifier extends Notifier<AuthState> {
       ref.invalidate(availableTechniciansProvider);
       ref.invalidate(selectedCategoryProvider);
       ref.invalidate(searchQueryProvider);
-      state = AuthAuthenticated();
+      state = await _profileNeedsSetup() ? AuthProfileSetupRequired() : AuthAuthenticated();
     } catch (e) {
       state = AuthError(e.toString());
     }
   }
 
-  void continueAsGuest() {
-    ref.read(authSessionExpiredProvider.notifier).reset();
-    state = AuthGuest();
+  Future<bool> _profileNeedsSetup() async {
+    try {
+      final response = await ref.read(dioProvider).get('/users/me');
+      final data = response.data;
+      final profile = data is Map ? data['customerProfile'] ?? data['profile'] : null;
+      return profile is! Map ||
+          (profile['name']?.toString().trim().isEmpty ?? true) ||
+          (profile['phone']?.toString().trim().isEmpty ?? true) ||
+          profile['latitude'] == null || profile['longitude'] == null;
+    } catch (_) {
+      return true;
+    }
   }
+
+  void finishProfileSetup() => state = AuthAuthenticated();
 
   Future<void> logout() async {
     final repository = ref.read(authRepositoryProvider);

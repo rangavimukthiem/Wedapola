@@ -11,6 +11,29 @@ const AVATAR_TYPES = {
 } as const;
 
 export class UserController {
+    async completeOnboarding(req: AuthRequest, res: Response): Promise<void> {
+        const { name, phone, latitude, longitude } = req.body || {};
+        if (typeof name !== 'string' || !name.trim() || name.trim().length > 255 ||
+            typeof phone !== 'string' || !/^[+0-9()\-\s]{7,20}$/.test(phone.trim()) ||
+            typeof latitude !== 'number' || typeof longitude !== 'number' ||
+            !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+            Number(latitude) < -90 || Number(latitude) > 90 || Number(longitude) < -180 || Number(longitude) > 180) {
+            res.status(400).json({ error: 'Enter a valid name, phone number, and device location' });
+            return;
+        }
+        try {
+            const profile = await userService.completeOnboarding(
+                req.user!.userId, name.trim(), phone.trim(), Number(latitude), Number(longitude)
+            );
+            res.status(200).json(profile);
+        } catch (error: any) {
+            const duplicatePhone = error?.code === 'ER_DUP_ENTRY';
+            res.status(duplicatePhone ? 409 : 500).json({
+                error: duplicatePhone ? 'This phone number is already linked to another account' : 'Could not save your profile'
+            });
+        }
+    }
+
     async getMe(req: AuthRequest, res: Response): Promise<void> {
         try {
             const userId = req.user!.userId;

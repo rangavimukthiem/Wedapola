@@ -224,7 +224,7 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
       await ref.read(appModeProvider.notifier).setWorkerKycStatus('PENDING');
       if (mounted) {
         _showMessage('KYC submitted. Your profile is pending admin review.');
-        context.pop();
+        context.go('/');
       }
     } catch (error) {
       if (mounted) {

@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/widgets/account_tab.dart';
+import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../jobs/data/job_models.dart';
@@ -149,9 +150,9 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
         ),
         actions: [
           TextButton.icon(
-            onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
-            icon: const Icon(Icons.swap_horiz_rounded),
-            label: const Text('Customer', style: TextStyle(fontSize: 12)),
+            onPressed: () => showRoleSwitchAction(context, ref),
+            icon: const Icon(Icons.search_rounded),
+            label: const Text('Find a service', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),

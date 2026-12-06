@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/account_tab.dart';
+import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../jobs/data/job_models.dart';
 import '../../jobs/providers/active_job_provider.dart';
@@ -72,9 +73,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                 .toList(),
           ),
           TextButton.icon(
-            onPressed: () => ref.read(appModeProvider.notifier).toggleRole(),
-            icon: const Icon(Icons.swap_horiz_rounded),
-            label: const Text('Worker', style: TextStyle(fontSize: 12)),
+            onPressed: () => showRoleSwitchAction(context, ref),
+            icon: const Icon(Icons.handyman_outlined),
+            label: const Text('Offer services', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
@@ -113,13 +114,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     ),
                   SliverToBoxAdapter(
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
                       color: Colors.white,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           TextField(
                             controller: _searchController,
+                            style: const TextStyle(fontSize: 13),
                             decoration: InputDecoration(
                               hintText:
                                   'Search plumber, electrician, AC repair...',
@@ -136,9 +138,16 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                       },
                                     )
                                   : null,
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 12,
+                              hintStyle: const TextStyle(fontSize: 13),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 42,
+                                minHeight: 42,
                               ),
+                              suffixIconConstraints: const BoxConstraints(
+                                minWidth: 40,
+                                minHeight: 40,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(vertical: 9),
                               filled: true,
                               fillColor: const Color(0xFFF1F5F9),
                               border: OutlineInputBorder(
@@ -153,14 +162,26 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                   .setQuery(val);
                             },
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           categoriesAsync.when(
                             data: (cats) => DropdownButtonFormField<int?>(
                               initialValue: selectedCat,
                               isExpanded: true,
+                              style: const TextStyle(fontSize: 13),
+                              iconSize: 20,
                               decoration: const InputDecoration(
                                 labelText: 'Service category',
                                 prefixIcon: Icon(Icons.category_outlined),
+                                labelStyle: TextStyle(fontSize: 13),
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                prefixIconConstraints: BoxConstraints(
+                                  minWidth: 40,
+                                  minHeight: 40,
+                                ),
                                 border: OutlineInputBorder(),
                               ),
                               items: [
@@ -195,7 +216,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     ),
                   ),
                   SliverPadding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                     sliver: techniciansAsync.when(
                       data: (workers) {
                         if (workers.isEmpty) {
@@ -231,7 +252,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                         return SliverList.separated(
                           itemCount: workers.length,
                           separatorBuilder: (_, __) =>
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 8),
                           itemBuilder: (context, index) => _WorkerCard(
                             worker: workers[index],
                             onInquire: () => _openInquirySheet(
@@ -629,14 +650,14 @@ class _WorkerCard extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       color: Colors.white,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 CircleAvatar(
-                  radius: 24,
+                  radius: 20,
                   backgroundColor: primaryColor.withValues(alpha: 0.12),
                   child:
                       worker.avatarUrl != null &&
@@ -644,8 +665,8 @@ class _WorkerCard extends StatelessWidget {
                       ? ClipOval(
                           child: Image.network(
                             worker.avatarUrl!,
-                            width: 48,
-                            height: 48,
+                          width: 40,
+                          height: 40,
                             fit: BoxFit.cover,
                             errorBuilder: (context, error, stackTrace) =>
                                 _workerInitial(primaryColor, worker.name),
@@ -653,7 +674,7 @@ class _WorkerCard extends StatelessWidget {
                         )
                       : _workerInitial(primaryColor, worker.name),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -661,11 +682,11 @@ class _WorkerCard extends StatelessWidget {
                       Text(
                         worker.name,
                         style: const TextStyle(
-                          fontSize: 16,
+                          fontSize: 14,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
@@ -692,7 +713,7 @@ class _WorkerCard extends StatelessWidget {
                             Text(
                               '${worker.distance!.toStringAsFixed(1)} km away',
                               style: const TextStyle(
-                                fontSize: 12,
+                        fontSize: 11,
                                 color: Colors.black54,
                               ),
                             ),
@@ -730,16 +751,16 @@ class _WorkerCard extends StatelessWidget {
               ],
             ),
             if (worker.bio.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 7),
               Text(
                 worker.bio,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.black87, fontSize: 13),
+                style: const TextStyle(color: Colors.black87, fontSize: 12),
               ),
             ],
             if (worker.categoryNames.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 7),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -766,7 +787,7 @@ class _WorkerCard extends StatelessWidget {
                     .toList(),
               ),
             ],
-            const SizedBox(height: 12),
+              const SizedBox(height: 9),
             Row(
               children: [
                 Expanded(
@@ -779,7 +800,12 @@ class _WorkerCard extends StatelessWidget {
                         ),
                       );
                     },
-                    icon: const Icon(Icons.phone_outlined, size: 18),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      textStyle: const TextStyle(fontSize: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    icon: const Icon(Icons.phone_outlined, size: 16),
                     label: Text(
                       worker.phone.isNotEmpty ? worker.phone : 'Contact',
                       overflow: TextOverflow.ellipsis,
@@ -790,12 +816,14 @@ class _WorkerCard extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(0, 42),
+                      minimumSize: const Size(0, 36),
+                      textStyle: const TextStyle(fontSize: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                     onPressed: onInquire,
                     icon: const Icon(
                       Icons.chat_bubble_outline_rounded,
-                      size: 18,
+                      size: 16,
                     ),
                     label: const Text('Request Quote'),
                   ),

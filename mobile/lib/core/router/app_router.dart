@@ -7,8 +7,9 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/home/presentation/customer_home_screen.dart';
 import '../../features/jobs/presentation/active_job_screen.dart';
 import '../../features/jobs/presentation/post_job_screen.dart';
-import '../../features/worker/presentation/worker_home_screen.dart';
 import '../../features/worker/presentation/worker_kyc_screen.dart';
+import '../../features/auth/presentation/profile_setup_screen.dart';
+import '../../features/home/presentation/home_hub_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshListenable = _RouterRefreshListenable();
@@ -25,29 +26,26 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authStateProvider);
       final isLoggingIn = state.matchedLocation == '/login';
+      final isProfileSetup = state.matchedLocation == '/profile-setup';
       final canAccessHome =
-          authState is AuthAuthenticated || authState is AuthGuest;
+          authState is AuthAuthenticated;
 
-      if (!canAccessHome && !isLoggingIn) return '/login';
-      if (canAccessHome && isLoggingIn) return '/';
+      if (authState is AuthProfileSetupRequired && !isProfileSetup) return '/profile-setup';
+      if (!canAccessHome && authState is! AuthProfileSetupRequired && !isLoggingIn) return '/login';
+      if (canAccessHome && (isLoggingIn || isProfileSetup)) return '/';
 
       return null;
     },
     routes: [
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(path: '/profile-setup', builder: (context, state) => const ProfileSetupScreen()),
       GoRoute(
         path: '/',
-        builder: (context, state) {
-          return Consumer(
-            builder: (context, ref, child) {
-              final role = ref.watch(appModeProvider).role;
-              return role == AppRole.worker
-                  ? const WorkerHomeScreen()
-                  : const CustomerHomeScreen();
-            },
-          );
-        },
+        builder: (context, state) => const HomeHubScreen(),
       ),
+      GoRoute(path: '/find-workers', builder: (context, state) => const CustomerHomeScreen()),
+      GoRoute(path: '/find-jobs', builder: (context, state) => const FindJobsGate()),
+      GoRoute(path: '/verification-pending', builder: (context, state) => const VerificationPendingScreen()),
       GoRoute(
         path: '/post-job',
         builder: (context, state) => const PostJobScreen(),
