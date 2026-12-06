@@ -28,6 +28,7 @@ export class UserController {
             res.status(200).json(profile);
         } catch (error: any) {
             const duplicatePhone = error?.code === 'ER_DUP_ENTRY';
+            console.error('Profile onboarding save failed:', error);
             res.status(duplicatePhone ? 409 : 500).json({
                 error: duplicatePhone ? 'This phone number is already linked to another account' : 'Could not save your profile'
             });
