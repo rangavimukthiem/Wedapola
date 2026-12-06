@@ -208,7 +208,7 @@ export class TechnicianService {
 
             const query = `
                 SELECT 
-                    t.id, t.user_id, t.name, t.phone, t.bio, t.rating, t.total_reviews, 
+                    t.id, t.user_id, t.name, t.phone, t.avatar_url, t.bio, t.rating, t.total_reviews,
                     t.completed_jobs_count, t.verification_status, t.latitude, t.longitude, 
                     t.service_radius, t.is_available,
                     ${distanceSelect},

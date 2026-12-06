@@ -47,6 +47,11 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
   static const _cacheKey = 'wedapola_cached_active_job';
   final _secureStorage = const FlutterSecureStorage();
 
+  String _dateOnly(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
   @override
   ActiveJob? build() {
     _restoreFromCache();
@@ -85,6 +90,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     required String locationLabel,
     required double latitude,
     required double longitude,
+    required DateTime startDate,
+    required DateTime endDate,
   }) async {
     late final Response<dynamic> response;
     try {
@@ -98,6 +105,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
               'locationLabel': locationLabel,
               'latitude': latitude,
               'longitude': longitude,
+              'startDate': _dateOnly(startDate),
+              'endDate': _dateOnly(endDate),
               'equipmentProvided': equipmentProvided,
               'nearHazard': nearHazard,
             },
@@ -137,6 +146,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
           : locationLabel,
       latitude: latitude,
       longitude: longitude,
+      startDate: startDate,
+      endDate: endDate,
     );
 
     state = job;

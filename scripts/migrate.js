@@ -69,6 +69,23 @@ async function migrate() {
       );
     }
 
+    for (const [columnName, placement] of [
+      ['start_date', 'AFTER location_label'],
+      ['end_date', 'AFTER start_date'],
+    ]) {
+      const [columns] = await connection.execute(
+        `SELECT COUNT(*) AS count
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'service_requests' AND COLUMN_NAME = ?`,
+        [database, columnName]
+      );
+      if (columns[0].count === 0) {
+        await connection.query(
+          `ALTER TABLE service_requests ADD COLUMN ${columnName} DATE NULL ${placement}`
+        );
+      }
+    }
+
     const [storageBucketColumn] = await connection.execute(
       `SELECT COUNT(*) AS count
        FROM information_schema.COLUMNS

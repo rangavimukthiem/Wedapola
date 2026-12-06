@@ -154,46 +154,40 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                             },
                           ),
                           const SizedBox(height: 12),
-                          SizedBox(
-                            height: 40,
-                            child: categoriesAsync.when(
-                              data: (cats) => ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: cats.length + 1,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(width: 8),
-                                itemBuilder: (context, index) {
-                                  if (index == 0) {
-                                    final isSelected = selectedCat == null;
-                                    return ChoiceChip(
-                                      label: const Text('All Services'),
-                                      selected: isSelected,
-                                      onSelected: (_) => ref
-                                          .read(
-                                            selectedCategoryProvider.notifier,
-                                          )
-                                          .select(null),
-                                    );
-                                  }
-                                  final cat = cats[index - 1];
-                                  final isSelected = selectedCat == cat.id;
-                                  return ChoiceChip(
-                                    label: Text(cat.nameEn),
-                                    selected: isSelected,
-                                    onSelected: (_) {
-                                      ref
-                                          .read(
-                                            selectedCategoryProvider.notifier,
-                                          )
-                                          .select(isSelected ? null : cat.id);
-                                    },
-                                  );
-                                },
+                          categoriesAsync.when(
+                            data: (cats) => DropdownButtonFormField<int?>(
+                              initialValue: selectedCat,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Service category',
+                                prefixIcon: Icon(Icons.category_outlined),
+                                border: OutlineInputBorder(),
                               ),
-                              loading: () => const Center(
-                                child: LinearProgressIndicator(),
+                              items: [
+                                const DropdownMenuItem<int?>(
+                                  value: null,
+                                  child: Text('All services'),
+                                ),
+                                ...cats.map(
+                                  (category) => DropdownMenuItem<int?>(
+                                    value: category.id,
+                                    child: Text(
+                                      category.nameEn,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (categoryId) => ref
+                                  .read(selectedCategoryProvider.notifier)
+                                  .select(categoryId),
+                            ),
+                            loading: () => const LinearProgressIndicator(),
+                            error: (error, _) => Text(
+                              'Could not load service categories: $error',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
                               ),
-                              error: (_, __) => const SizedBox.shrink(),
                             ),
                           ),
                         ],
@@ -511,7 +505,8 @@ class _CustomerRequestCardState extends ConsumerState<_CustomerRequestCard> {
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
-          '${request.statusLabel}${request.locationLabel.isEmpty ? '' : ' • ${request.locationLabel}'}',
+          '${request.statusLabel}${request.locationLabel.isEmpty ? '' : ' • ${request.locationLabel}'}'
+          '${request.startDate == null || request.endDate == null ? '' : ' • ${_formatRequestDate(request.startDate!)} – ${_formatRequestDate(request.endDate!)}'}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -537,6 +532,11 @@ class _CustomerRequestCardState extends ConsumerState<_CustomerRequestCard> {
     );
   }
 }
+
+String _formatRequestDate(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
 
 class _RequestQuotes extends ConsumerWidget {
   const _RequestQuotes({required this.requestId});
@@ -593,6 +593,17 @@ class _RequestQuotes extends ConsumerWidget {
   }
 }
 
+Widget _workerInitial(Color primaryColor, String name) {
+  return Text(
+    name.isNotEmpty ? name[0].toUpperCase() : 'W',
+    style: TextStyle(
+      fontWeight: FontWeight.bold,
+      fontSize: 18,
+      color: primaryColor,
+    ),
+  );
+}
+
 class _WorkerCard extends StatelessWidget {
   final TechnicianItem worker;
   final VoidCallback onInquire;
@@ -627,14 +638,20 @@ class _WorkerCard extends StatelessWidget {
                 CircleAvatar(
                   radius: 24,
                   backgroundColor: primaryColor.withValues(alpha: 0.12),
-                  child: Text(
-                    worker.name.isNotEmpty ? worker.name[0].toUpperCase() : 'W',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: primaryColor,
-                    ),
-                  ),
+                  child:
+                      worker.avatarUrl != null &&
+                          worker.avatarUrl!.trim().isNotEmpty
+                      ? ClipOval(
+                          child: Image.network(
+                            worker.avatarUrl!,
+                            width: 48,
+                            height: 48,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                _workerInitial(primaryColor, worker.name),
+                          ),
+                        )
+                      : _workerInitial(primaryColor, worker.name),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

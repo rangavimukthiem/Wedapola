@@ -110,6 +110,8 @@ class OpenJobLead {
   final bool nearHazard;
   final String urgency;
   final bool quoteSubmitted;
+  final DateTime? startDate;
+  final DateTime? endDate;
 
   const OpenJobLead({
     required this.requestId,
@@ -121,6 +123,8 @@ class OpenJobLead {
     required this.nearHazard,
     required this.urgency,
     this.quoteSubmitted = false,
+    this.startDate,
+    this.endDate,
   });
 
   factory OpenJobLead.fromJson(Map<String, dynamic> json) {
@@ -145,6 +149,8 @@ class OpenJobLead {
           nearHazard == 1 ||
           nearHazard?.toString() == '1',
       urgency: json['urgency']?.toString() ?? 'MEDIUM',
+      startDate: DateTime.tryParse(json['start_date']?.toString() ?? ''),
+      endDate: DateTime.tryParse(json['end_date']?.toString() ?? ''),
       quoteSubmitted:
           json['quote_submitted'] == true ||
           json['quote_submitted'] == 1 ||
@@ -162,6 +168,8 @@ class OpenJobLead {
     nearHazard: nearHazard,
     urgency: urgency,
     quoteSubmitted: quoteSubmitted ?? this.quoteSubmitted,
+    startDate: startDate,
+    endDate: endDate,
   );
 }
 
@@ -172,6 +180,9 @@ class CustomerRequest {
   final String status;
   final String locationLabel;
   final DateTime? createdAt;
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final bool isExpired;
 
   const CustomerRequest({
     required this.id,
@@ -180,9 +191,13 @@ class CustomerRequest {
     required this.status,
     required this.locationLabel,
     this.createdAt,
+    this.startDate,
+    this.endDate,
+    this.isExpired = false,
   });
 
   String get statusLabel {
+    if (isExpired) return 'Expired';
     switch (status) {
       case 'REQUESTED':
         return 'Open for quotes';
@@ -200,6 +215,12 @@ class CustomerRequest {
       description: json['description']?.toString() ?? '',
       status: json['status']?.toString() ?? 'REQUESTED',
       locationLabel: json['location_label']?.toString() ?? '',
+      startDate: DateTime.tryParse(json['start_date']?.toString() ?? ''),
+      endDate: DateTime.tryParse(json['end_date']?.toString() ?? ''),
+      isExpired:
+          json['is_expired'] == true ||
+          json['is_expired'] == 1 ||
+          json['is_expired']?.toString() == '1',
       createdAt: json['created_at'] == null
           ? null
           : DateTime.tryParse(json['created_at'].toString()),
@@ -233,6 +254,8 @@ class ActiveJob {
   final List<QuoteItem> quotes;
   final bool clientReviewed;
   final bool workerReviewed;
+  final DateTime? startDate;
+  final DateTime? endDate;
 
   const ActiveJob({
     required this.id,
@@ -260,6 +283,8 @@ class ActiveJob {
     this.quotes = const [],
     this.clientReviewed = false,
     this.workerReviewed = false,
+    this.startDate,
+    this.endDate,
   });
 
   double get finalBillTotal => baseQuoteTotal + approvedExtraCost;
@@ -280,6 +305,8 @@ class ActiveJob {
     List<QuoteItem>? quotes,
     bool? clientReviewed,
     bool? workerReviewed,
+    DateTime? startDate,
+    DateTime? endDate,
   }) {
     return ActiveJob(
       id: id,
@@ -311,6 +338,8 @@ class ActiveJob {
       quotes: quotes ?? this.quotes,
       clientReviewed: clientReviewed ?? this.clientReviewed,
       workerReviewed: workerReviewed ?? this.workerReviewed,
+      startDate: startDate ?? this.startDate,
+      endDate: endDate ?? this.endDate,
     );
   }
 
@@ -340,6 +369,8 @@ class ActiveJob {
     'quotes': quotes.map((q) => q.toJson()).toList(),
     'clientReviewed': clientReviewed,
     'workerReviewed': workerReviewed,
+    'startDate': startDate?.toIso8601String(),
+    'endDate': endDate?.toIso8601String(),
   };
 
   factory ActiveJob.fromJson(Map<String, dynamic> json) => ActiveJob(
@@ -374,5 +405,11 @@ class ActiveJob {
         .toList(),
     clientReviewed: json['clientReviewed'] ?? false,
     workerReviewed: json['workerReviewed'] ?? false,
+    startDate: json['startDate'] == null
+        ? null
+        : DateTime.tryParse(json['startDate'].toString()),
+    endDate: json['endDate'] == null
+        ? null
+        : DateTime.tryParse(json['endDate'].toString()),
   );
 }

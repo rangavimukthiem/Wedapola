@@ -24,10 +24,14 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
   bool _loadingLocation = true;
   String? _locationError;
   Position? _currentPosition;
+  late DateTime _startDate;
+  late DateTime _endDate;
 
   @override
   void initState() {
     super.initState();
+    _startDate = DateUtils.dateOnly(DateTime.now());
+    _endDate = _startDate.add(const Duration(days: 7));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadDeviceLocation();
     });
@@ -107,6 +111,8 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
             locationLabel: _locationCtrl.text.trim(),
             latitude: position.latitude,
             longitude: position.longitude,
+            startDate: _startDate,
+            endDate: _endDate,
           );
       if (mounted) context.go('/active-job');
     } catch (error) {
@@ -120,6 +126,38 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
       }
     }
   }
+
+  Future<void> _selectStartDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final selectedDate = await showDatePicker(
+      context: context,
+      initialDate: _startDate.isBefore(today) ? today : _startDate,
+      firstDate: today,
+      lastDate: DateTime(2100),
+    );
+    if (selectedDate == null || !mounted) return;
+    setState(() {
+      _startDate = DateUtils.dateOnly(selectedDate);
+      if (_endDate.isBefore(_startDate)) _endDate = _startDate;
+    });
+  }
+
+  Future<void> _selectEndDate() async {
+    final selectedDate = await showDatePicker(
+      context: context,
+      initialDate: _endDate.isBefore(_startDate) ? _startDate : _endDate,
+      firstDate: _startDate,
+      lastDate: DateTime(2100),
+    );
+    if (selectedDate != null && mounted) {
+      setState(() => _endDate = DateUtils.dateOnly(selectedDate));
+    }
+  }
+
+  String _formatDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -167,6 +205,38 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
             decoration: const InputDecoration(
               labelText: 'Describe the issue / work needed',
               hintText: 'e.g. Trip switch trips whenever AC is turned on',
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.event_available_outlined),
+                  title: const Text('Start date'),
+                  subtitle: Text(_formatDate(_startDate)),
+                  trailing: const Icon(Icons.calendar_today_outlined),
+                  onTap: _submitting ? null : _selectStartDate,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.event_busy_outlined),
+                  title: const Text('End date'),
+                  subtitle: Text(_formatDate(_endDate)),
+                  trailing: const Icon(Icons.calendar_today_outlined),
+                  onTap: _submitting ? null : _selectEndDate,
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'This request stops appearing in search after its end date.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),

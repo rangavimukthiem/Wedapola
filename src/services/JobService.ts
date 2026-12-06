@@ -22,17 +22,30 @@ export class JobService {
     }
 
     async createRequest(userId: number, data: any) {
+        const [dateRows]: any = await pool.execute(
+            `SELECT DATE(?) < CURRENT_DATE() AS start_date_passed,
+                    DATE(?) < CURRENT_DATE() AS end_date_expired`,
+            [data.startDate, data.endDate]
+        );
+        if (Number(dateRows[0].start_date_passed) === 1) {
+            throw new Error('Job start date cannot be in the past');
+        }
+        if (Number(dateRows[0].end_date_expired) === 1) {
+            throw new Error('Job end date has passed');
+        }
         const customerId = await this.getCustomerProfileId(userId);
         const query = `
             INSERT INTO service_requests
-            (customer_id, category_id, description, location_label, latitude, longitude, urgency, preferred_time, equipment_provided, near_hazard, target_technician_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_id, category_id, description, location_label, start_date, end_date, latitude, longitude, urgency, preferred_time, equipment_provided, near_hazard, target_technician_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
         const [result]: any = await pool.execute(query, [
             customerId,
             data.categoryId,
             data.description,
             data.locationLabel || null,
+            data.startDate,
+            data.endDate,
             data.latitude,
             data.longitude,
             data.urgency || 'MEDIUM',
@@ -64,7 +77,10 @@ export class JobService {
         if (role === 'CUSTOMER') {
             const customerId = await this.getCustomerProfileId(userId);
             const [rows]: any = await pool.execute(
-                `SELECT sr.*, sc.name_en AS category_name_en, sc.name_si AS category_name_si
+                `SELECT sr.*, sc.name_en AS category_name_en, sc.name_si AS category_name_si,
+                        (sr.status IN ('REQUESTED', 'QUOTED')
+                            AND sr.end_date IS NOT NULL
+                            AND sr.end_date < CURRENT_DATE()) AS is_expired
                  FROM service_requests sr
                  JOIN service_categories sc ON sr.category_id = sc.id
                  WHERE sr.customer_id = ?
@@ -94,6 +110,7 @@ export class JobService {
                  FROM service_requests sr
                  JOIN service_categories sc ON sr.category_id = sc.id
                  WHERE sr.status IN ('REQUESTED', 'QUOTED')
+                   AND sr.end_date >= CURRENT_DATE()
                    AND (sr.target_technician_id IS NULL OR sr.target_technician_id = ?)
                  HAVING distance_km <= ?
                  ORDER BY distance_km ASC, sr.created_at DESC
@@ -138,11 +155,14 @@ export class JobService {
             throw new Error('Worker KYC must be approved before submitting quotes');
         }
         const [requestRows]: any = await pool.execute(
-            `SELECT id, status, target_technician_id FROM service_requests WHERE id = ?`,
+            `SELECT id, status, target_technician_id,
+                    (end_date IS NOT NULL AND end_date < CURRENT_DATE()) AS expired
+             FROM service_requests WHERE id = ?`,
             [requestId]
         );
         if (requestRows.length === 0) throw new Error('Request not found');
-        if (!['REQUESTED', 'QUOTED'].includes(requestRows[0].status)) {
+        if (Number(requestRows[0].expired) === 1 ||
+            !['REQUESTED', 'QUOTED'].includes(requestRows[0].status)) {
             throw new Error('This request is no longer accepting quotes');
         }
         if (requestRows[0].target_technician_id &&

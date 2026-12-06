@@ -90,6 +90,11 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     return error.toString().replaceFirst('Exception: ', '');
   }
 
+  String _formatLeadDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
   Future<void> _refreshKycStatus() async {
     try {
       final response = await ref.read(dioProvider).get('/kyc/status');
@@ -323,6 +328,14 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                 color: Colors.black54,
                               ),
                             ),
+                            if (lead.startDate != null && lead.endDate != null)
+                              Text(
+                                'Available: ${_formatLeadDate(lead.startDate!)} – ${_formatLeadDate(lead.endDate!)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.black54,
+                                ),
+                              ),
                             const SizedBox(height: 8),
                             Text(
                               lead.description,

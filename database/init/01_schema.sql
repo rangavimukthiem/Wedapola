@@ -101,6 +101,8 @@ CREATE TABLE IF NOT EXISTS service_requests (
     category_id INT NOT NULL,
     description TEXT NOT NULL,
     location_label VARCHAR(255),
+    start_date DATE NULL,
+    end_date DATE NULL,
     status ENUM('REQUESTED', 'QUOTED', 'ACCEPTED', 'TECHNICIAN_ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED', 'CANCELLED', 'DISPUTED') NOT NULL DEFAULT 'REQUESTED',
     latitude DECIMAL(10, 8) NOT NULL,
     longitude DECIMAL(11, 8) NOT NULL,

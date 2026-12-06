@@ -27,6 +27,22 @@ export class JobController {
                 res.status(400).json({ error: 'Location label must be 255 characters or fewer' });
                 return;
             }
+            const isDateOnly = (value: unknown): value is string => {
+                if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                    return false;
+                }
+                const parsed = new Date(`${value}T00:00:00.000Z`);
+                return Number.isFinite(parsed.getTime()) &&
+                    parsed.toISOString().slice(0, 10) === value;
+            };
+            if (!isDateOnly(data.startDate) || !isDateOnly(data.endDate)) {
+                res.status(400).json({ error: 'Valid startDate and endDate (YYYY-MM-DD) are required' });
+                return;
+            }
+            if (data.endDate < data.startDate) {
+                res.status(400).json({ error: 'End date cannot be before start date' });
+                return;
+            }
 
             const request = await jobService.createRequest(customerId, {
                 ...data,
@@ -36,6 +52,11 @@ export class JobController {
             });
             res.status(201).json(request);
         } catch (error: any) {
+            if (error.message === 'Job start date cannot be in the past' ||
+                error.message === 'Job end date has passed') {
+                res.status(400).json({ error: error.message });
+                return;
+            }
             res.status(500).json({ error: 'Failed to create request' });
         }
     }
