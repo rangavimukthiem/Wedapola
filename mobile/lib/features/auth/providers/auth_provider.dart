@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../data/auth_repository.dart';
 import 'auth_session_provider.dart';
 import 'app_mode_provider.dart';
