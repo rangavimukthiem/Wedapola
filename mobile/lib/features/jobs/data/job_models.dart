@@ -173,6 +173,46 @@ class OpenJobLead {
   );
 }
 
+class WorkerJobRecord {
+  final int id;
+  final int requestId;
+  final String status;
+  final String categoryName;
+  final String description;
+  final String locationLabel;
+  final String customerName;
+  final double agreedTotal;
+  final DateTime? createdAt;
+
+  const WorkerJobRecord({
+    required this.id,
+    required this.requestId,
+    required this.status,
+    required this.categoryName,
+    required this.description,
+    required this.locationLabel,
+    required this.customerName,
+    required this.agreedTotal,
+    required this.createdAt,
+  });
+
+  bool get isCompleted =>
+      const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
+
+  factory WorkerJobRecord.fromJson(Map<String, dynamic> json) =>
+      WorkerJobRecord(
+        id: int.tryParse('${json['id'] ?? 0}') ?? 0,
+        requestId: int.tryParse('${json['request_id'] ?? 0}') ?? 0,
+        status: json['status']?.toString() ?? 'ACCEPTED',
+        categoryName: json['category_name_en']?.toString() ?? 'Service job',
+        description: json['description']?.toString() ?? '',
+        locationLabel: json['location_label']?.toString() ?? '',
+        customerName: json['customer_name']?.toString() ?? 'Customer',
+        agreedTotal: double.tryParse('${json['agreed_total'] ?? 0}') ?? 0,
+        createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      );
+}
+
 class CustomerRequest {
   final int id;
   final String categoryName;

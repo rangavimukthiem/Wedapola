@@ -117,7 +117,8 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final avatarUrl = _avatarUrl ?? ref.watch(userProfileProvider).valueOrNull?.avatarUrl;
+    final profileAsync = ref.watch(userProfileProvider);
+    final avatarUrl = _avatarUrl ?? profileAsync.asData?.value.avatarUrl;
 
     return IconButton(
       tooltip: 'Change profile photo',

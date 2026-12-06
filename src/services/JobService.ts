@@ -281,10 +281,16 @@ export class JobService {
         } else if (role === 'TECHNICIAN') {
             const technicianId = await this.getTechnicianProfileId(userId);
             const [rows]: any = await pool.execute(
-                `SELECT j.*, cp.name AS customer_name, cp.phone AS customer_phone, q.total AS agreed_total
+                `SELECT j.id, j.request_id, j.technician_id, j.customer_id, j.status,
+                        j.created_at, j.updated_at, j.started_time, j.completed_time,
+                        sr.description, sr.location_label, sr.start_date, sr.end_date,
+                        sr.urgency, sc.name_en AS category_name_en,
+                        cp.name AS customer_name, q.total AS agreed_total
                  FROM jobs j
                  JOIN customer_profiles cp ON j.customer_id = cp.id
                  JOIN quotes q ON j.quote_id = q.id
+                 JOIN service_requests sr ON sr.id = j.request_id
+                 JOIN service_categories sc ON sc.id = sr.category_id
                  WHERE j.technician_id = ?
                  ORDER BY j.created_at DESC`,
                 [technicianId]

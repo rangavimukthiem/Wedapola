@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,12 +19,13 @@ class CustomerHomeScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
-  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  String? _selectedCategoryText;
   int _selectedTabIndex = 0;
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -119,100 +121,161 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextField(
-                            controller: _searchController,
-                            style: const TextStyle(fontSize: 13),
-                            decoration: InputDecoration(
-                              hintText:
-                                  'Search plumber, electrician, AC repair...',
-                              prefixIcon: const Icon(Icons.search_rounded),
-                              suffixIcon: _searchController.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear_rounded),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        ref
-                                            .read(searchQueryProvider.notifier)
-                                            .setQuery('');
-                                        setState(() {});
-                                      },
-                                    )
-                                  : null,
-                              hintStyle: const TextStyle(fontSize: 13),
-                              prefixIconConstraints: const BoxConstraints(
-                                minWidth: 42,
-                                minHeight: 42,
-                              ),
-                              suffixIconConstraints: const BoxConstraints(
-                                minWidth: 40,
-                                minHeight: 40,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(vertical: 9),
-                              filled: true,
-                              fillColor: const Color(0xFFF1F5F9),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                            onChanged: (val) => setState(() {}),
-                            onSubmitted: (val) {
-                              ref
-                                  .read(searchQueryProvider.notifier)
-                                  .setQuery(val);
-                            },
-                          ),
-                          const SizedBox(height: 8),
                           categoriesAsync.when(
-                            data: (cats) => DropdownButtonFormField<int?>(
-                              initialValue: selectedCat,
-                              isExpanded: true,
-                              style: const TextStyle(fontSize: 13),
-                              iconSize: 20,
-                              decoration: const InputDecoration(
-                                labelText: 'Service category',
-                                prefixIcon: Icon(Icons.category_outlined),
-                                labelStyle: TextStyle(fontSize: 13),
-                                isDense: true,
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                prefixIconConstraints: BoxConstraints(
-                                  minWidth: 40,
-                                  minHeight: 40,
-                                ),
-                                border: OutlineInputBorder(),
+                            data: (categories) => Autocomplete<ServiceCategory>(
+                              initialValue: TextEditingValue(
+                                text: _selectedCategoryText ?? '',
                               ),
-                              items: [
-                                const DropdownMenuItem<int?>(
-                                  value: null,
-                                  child: Text('All services'),
-                                ),
-                                ...cats.map(
-                                  (category) => DropdownMenuItem<int?>(
-                                    value: category.id,
-                                    child: Text(
-                                      category.nameEn,
-                                      overflow: TextOverflow.ellipsis,
+                              displayStringForOption: (category) =>
+                                  category.nameEn,
+                              optionsBuilder: (value) {
+                                final query = value.text.trim().toLowerCase();
+                                if (query.isEmpty) return const [];
+                                return categories.where((category) =>
+                                    category.nameEn.toLowerCase().contains(query) ||
+                                    category.nameSi.toLowerCase().contains(query) ||
+                                    category.groupNameEn.toLowerCase().contains(query));
+                              },
+                              onSelected: (category) {
+                                _searchDebounce?.cancel();
+                                _selectedCategoryText = category.nameEn;
+                                ref
+                                    .read(selectedCategoryProvider.notifier)
+                                    .select(category.id);
+                                ref
+                                    .read(searchQueryProvider.notifier)
+                                    .setQuery('');
+                              },
+                              fieldViewBuilder: (context, controller, focusNode,
+                                  onFieldSubmitted) {
+                                return TextField(
+                                  controller: controller,
+                                  focusNode: focusNode,
+                                  style: const TextStyle(fontSize: 13),
+                                  decoration: InputDecoration(
+                                    hintText: 'Search services or categories...',
+                                    prefixIcon:
+                                        const Icon(Icons.search_rounded),
+                                    suffixIcon: controller.text.isNotEmpty
+                                        ? IconButton(
+                                            tooltip: 'Clear search and category',
+                                            icon: const Icon(Icons.clear_rounded),
+                                            onPressed: () {
+                                              controller.clear();
+                                              _selectedCategoryText = null;
+                                              ref
+                                                  .read(selectedCategoryProvider
+                                                      .notifier)
+                                                  .select(null);
+                                              ref
+                                                  .read(searchQueryProvider
+                                                      .notifier)
+                                                  .setQuery('');
+                                              setState(() {});
+                                            },
+                                          )
+                                        : null,
+                                    hintStyle: const TextStyle(fontSize: 13),
+                                    prefixIconConstraints: const BoxConstraints(
+                                      minWidth: 42,
+                                      minHeight: 42,
+                                    ),
+                                    suffixIconConstraints: const BoxConstraints(
+                                      minWidth: 40,
+                                      minHeight: 40,
+                                    ),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 9,
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFFF1F5F9),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: BorderSide.none,
                                     ),
                                   ),
-                                ),
-                              ],
-                              onChanged: (categoryId) => ref
-                                  .read(selectedCategoryProvider.notifier)
-                                  .select(categoryId),
+                                  onChanged: (value) {
+                                    final isSelectedCategory =
+                                        value == _selectedCategoryText;
+                                    if (!isSelectedCategory &&
+                                        selectedCat != null) {
+                                      _selectedCategoryText = null;
+                                      ref
+                                          .read(selectedCategoryProvider.notifier)
+                                          .select(null);
+                                    }
+                                    _searchDebounce?.cancel();
+                                    if (isSelectedCategory) {
+                                      ref
+                                          .read(searchQueryProvider.notifier)
+                                          .setQuery('');
+                                    } else {
+                                      _searchDebounce = Timer(
+                                        const Duration(milliseconds: 300),
+                                        () => ref
+                                            .read(searchQueryProvider.notifier)
+                                            .setQuery(value),
+                                      );
+                                    }
+                                    setState(() {});
+                                  },
+                                  onSubmitted: (_) => onFieldSubmitted(),
+                                );
+                              },
+                              optionsViewBuilder: (context, onSelected, options) {
+                                final matches = options.toList();
+                                return Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Material(
+                                    color: Colors.white,
+                                    elevation: 8,
+                                    borderRadius: BorderRadius.circular(12),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxHeight: 280,
+                                        maxWidth: 500,
+                                      ),
+                                      child: ListView.builder(
+                                        padding: EdgeInsets.zero,
+                                        shrinkWrap: true,
+                                        itemCount: matches.length,
+                                        itemBuilder: (context, index) {
+                                          final category = matches[index];
+                                          return ListTile(
+                                            dense: true,
+                                            leading: const Icon(
+                                              Icons.category_outlined,
+                                              color: Color(0xFF52615C),
+                                            ),
+                                            title: Text(
+                                              category.nameEn,
+                                              style: const TextStyle(
+                                                color: Color(0xFF17211E),
+                                              ),
+                                            ),
+                                            subtitle: category.groupNameEn.isEmpty
+                                                ? null
+                                                : Text(
+                                                    category.groupNameEn,
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF687A75),
+                                                    ),
+                                                  ),
+                                            onTap: () => onSelected(category),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                             loading: () => const LinearProgressIndicator(),
                             error: (_, _) => Row(
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    'Could not load service categories. Tap to retry.',
-                                    style: TextStyle(
-                                      color: Theme.of(context).colorScheme.error,
-                                    ),
-                                  ),
+                                const Expanded(
+                                  child: Text('Could not load service categories.'),
                                 ),
                                 IconButton(
                                   tooltip: 'Retry categories',
@@ -404,7 +467,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     );
     if (sent == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Quote request sent successfully.')),
+        const SnackBar(content: Text('Quotation request sent successfully.')),
       );
     }
   }
@@ -834,7 +897,7 @@ class _WorkerCard extends StatelessWidget {
                 ),
                 onPressed: onInquire,
                 icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
-                label: const Text('Request Quote'),
+                label: const Text('Get a quotation'),
               ),
             ),
           ],

@@ -43,6 +43,16 @@ final requestQuotesProvider = FutureProvider.family<List<QuoteItem>, int>((
       .toList();
 });
 
+final workerJobsProvider = FutureProvider<List<WorkerJobRecord>>((ref) async {
+  final response = await ref.read(dioProvider).get('/jobs');
+  if (response.data is! List) {
+    throw const FormatException('The server returned an invalid jobs list.');
+  }
+  return (response.data as List)
+      .map((item) => WorkerJobRecord.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+});
+
 class ActiveJobNotifier extends Notifier<ActiveJob?> {
   static const _cacheKey = 'wedapola_cached_active_job';
   final _secureStorage = const FlutterSecureStorage();

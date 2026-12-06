@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   bool _loadingNearbyJobs = true;
   String? _nearbyJobsError;
   int _selectedTabIndex = 0;
+  Timer? _workerJobsRefreshTimer;
 
   @override
   void initState() {
@@ -40,8 +42,22 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
         ref.read(pushNotificationServiceProvider).initializeForWorker();
         _refreshKycStatus();
         _refreshNearbyJobs();
+        _workerJobsRefreshTimer = Timer.periodic(
+          const Duration(seconds: 20),
+          (_) {
+            if (mounted && _selectedTabIndex == 1) {
+              ref.invalidate(workerJobsProvider);
+            }
+          },
+        );
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _workerJobsRefreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _refreshNearbyJobs() async {
@@ -313,13 +329,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                     fontSize: 15,
                                   ),
                                 ),
-                                if (lead.distanceKm != null)
-                                  Chip(
-                                    label: Text(
-                                      '${lead.distanceKm!.toStringAsFixed(1)} km',
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
+                                _JobDistanceBadge(distanceKm: lead.distanceKm),
                               ],
                             ),
                             Text(
@@ -382,10 +392,10 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                   : () => _openQuoteDialog(context, lead),
                               child: Text(
                                 !kycApproved
-                                    ? 'Complete KYC to request quote'
+                                    ? 'Complete KYC to send quotation'
                                     : lead.quoteSubmitted
                                     ? '✓ Quote Sent'
-                                    : 'Request Quote',
+                                    : 'Send Quotation',
                               ),
                             ),
                           ],
@@ -396,12 +406,13 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
               ],
             )
           : _selectedTabIndex == 1
-          ? _buildWorkerActiveJobTab(activeJob)
+          ? _buildWorkerActiveJobTab()
           : const AccountTab(),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTabIndex,
         onDestinationSelected: (index) {
           setState(() => _selectedTabIndex = index);
+          if (index == 1) ref.invalidate(workerJobsProvider);
         },
         destinations: const [
           NavigationDestination(
@@ -412,7 +423,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           NavigationDestination(
             icon: Icon(Icons.work_outline_rounded),
             selectedIcon: Icon(Icons.work_rounded),
-            label: 'My job',
+            label: 'My jobs',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),
@@ -424,64 +435,91 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     );
   }
 
-  Widget _buildWorkerActiveJobTab(ActiveJob? activeJob) {
-    if (activeJob == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+  Widget _buildWorkerActiveJobTab() {
+    final jobsAsync = ref.watch(workerJobsProvider);
+    return jobsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Could not load your jobs.'),
+            TextButton.icon(
+              onPressed: () => ref.invalidate(workerJobsProvider),
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+      data: (jobs) {
+        final activeJobs = jobs.where((job) => !job.isCompleted).toList();
+        final completedJobs = jobs.where((job) => job.isCompleted).toList();
+        return RefreshIndicator(
+          onRefresh: () async => ref.invalidate(workerJobsProvider),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              Icon(
-                Icons.work_history_outlined,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Active jobs (${activeJobs.length})',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  IconButton(
+                    tooltip: 'Refresh jobs',
+                    onPressed: () => ref.invalidate(workerJobsProvider),
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              Text(
-                'No active job',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              if (activeJobs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('Accepted jobs will appear here.'),
+                )
+              else
+                ...activeJobs.map((job) => _workerJobCard(job, active: true)),
+              const SizedBox(height: 24),
+              Text('Completed jobs history (${completedJobs.length})',
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
-              const Text(
-                'New opportunities appear in your job radar.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: () => setState(() => _selectedTabIndex = 0),
-                icon: const Icon(Icons.radar_rounded),
-                label: const Text('View job radar'),
-              ),
+              if (completedJobs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('Completed jobs will appear here.'),
+                )
+              else
+                ...completedJobs.map((job) => _workerJobCard(job, active: false)),
             ],
           ),
-        ),
-      );
-    }
+        );
+      },
+    );
+  }
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text('Your active job', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: Icon(
-              Icons.work_rounded,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            title: Text(
-              'Job #${activeJob.id} • ${activeJob.status.label}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              '${activeJob.categoryName} • ${activeJob.locationLabel}',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/active-job'),
-          ),
+  Widget _workerJobCard(WorkerJobRecord job, {required bool active}) {
+    final status = job.status.replaceAll('_', ' ').toLowerCase();
+    final date = job.createdAt?.toLocal();
+    final dateLabel = date == null
+        ? ''
+        : '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: active
+              ? Theme.of(context).colorScheme.primaryContainer
+              : const Color(0xFFE8F5E9),
+          child: Icon(active ? Icons.work_outline_rounded : Icons.task_alt_rounded),
         ),
-      ],
+        title: Text('${job.categoryName} • Job #${job.id}'),
+        subtitle: Text(
+          '${job.locationLabel.isEmpty ? job.customerName : job.locationLabel} • $status${dateLabel.isEmpty ? '' : ' • $dateLabel'}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Text('LKR ${job.agreedTotal.toStringAsFixed(0)}'),
+      ),
     );
   }
 
@@ -495,7 +533,44 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     ref.read(workerLeadsProvider.notifier).markQuoteSubmitted(lead.requestId);
     ScaffoldMessenger.of(
       this.context,
-    ).showSnackBar(const SnackBar(content: Text('Quote sent successfully.')));
+    ).showSnackBar(
+      const SnackBar(content: Text('Quotation sent successfully.')),
+    );
+  }
+}
+
+class _JobDistanceBadge extends StatelessWidget {
+  const _JobDistanceBadge({required this.distanceKm});
+
+  final double? distanceKm;
+
+  @override
+  Widget build(BuildContext context) {
+    final distanceLabel = distanceKm == null
+        ? 'Distance unavailable'
+        : '${distanceKm!.toStringAsFixed(1)} km away';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF4FF),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.near_me_rounded, size: 14, color: Color(0xFF1769AA)),
+          const SizedBox(width: 4),
+          Text(
+            distanceLabel,
+            style: const TextStyle(
+              color: Color(0xFF1769AA),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -577,7 +652,7 @@ class _QuoteDialogState extends ConsumerState<_QuoteDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Request quote for #${widget.lead.requestId}'),
+      title: Text('Send quotation for #${widget.lead.requestId}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -636,7 +711,7 @@ class _QuoteDialogState extends ConsumerState<_QuoteDialog> {
         ElevatedButton(
           style: ElevatedButton.styleFrom(minimumSize: const Size(100, 40)),
           onPressed: _submitting ? null : _submit,
-          child: Text(_submitting ? 'Sending...' : 'Send Quote'),
+          child: Text(_submitting ? 'Sending...' : 'Send Quotation'),
         ),
       ],
     );
