@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../data/job_models.dart';
@@ -20,6 +21,7 @@ class ActiveJobScreen extends ConsumerStatefulWidget {
 class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   final _pinCtrl = TextEditingController();
   int _selectedStars = 5;
+  int? _acceptingQuoteId;
   final Set<String> _selectedTags = {'⏱️ On Time • වේලාවට පැමිණියා'};
   Timer? _quoteRefreshTimer;
 
@@ -65,6 +67,50 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       return 'Could not load quotes (HTTP ${error.response?.statusCode}).';
     }
     return 'Could not load quotes: $error';
+  }
+
+  Future<void> _acceptQuote(QuoteItem quote) async {
+    setState(() => _acceptingQuoteId = quote.id);
+    try {
+      await ref.read(activeJobProvider.notifier).acceptQuote(quote);
+    } catch (error) {
+      if (mounted) {
+        final message =
+            error is DioException &&
+                error.response?.data is Map &&
+                error.response?.data['error'] is String
+            ? error.response!.data['error'] as String
+            : error.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not accept quote: $message')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _acceptingQuoteId = null);
+    }
+  }
+
+  Future<void> _openWhatsApp(String phone, String contactName) async {
+    var number = phone.replaceAll(RegExp(r'\D'), '');
+    if (number.startsWith('00')) number = number.substring(2);
+    if (number.startsWith('0')) number = '94${number.substring(1)}';
+    final uri = Uri.https('wa.me', '/$number', {
+      'text': 'Hi $contactName, I am contacting you about our Wedapola job.',
+    });
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open WhatsApp.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open WhatsApp: $error')),
+        );
+      }
+    }
   }
 
   @override
@@ -270,21 +316,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                     style: IconButton.styleFrom(
                       backgroundColor: const Color(0xFF25D366),
                     ),
-                    tooltip: 'WhatsApp',
+                    tooltip: 'Open WhatsApp chat',
                     icon: const Icon(Icons.chat_rounded, color: Colors.white),
-                    onPressed: () {
-                      Clipboard.setData(
-                        ClipboardData(
-                          text:
-                              'https://wa.me/${contactPhone.replaceAll("+", "")}',
-                        ),
-                      );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('WhatsApp link copied to clipboard'),
-                        ),
-                      );
-                    },
+                    onPressed: () => _openWhatsApp(contactPhone, contactName),
                   ),
                 ],
               ),
@@ -322,13 +356,8 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
               child: Column(
                 children: [
                   const Text(
-                    'Client is comparing quotes for this job.',
+                    'Your quote is with the customer. You will see an update when they choose a worker.',
                     style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 12),
-                  ElevatedButton(
-                    onPressed: () => notifier.acceptQuote(job.quotes.first),
-                    child: const Text('Simulate Client Accepting Quote'),
                   ),
                 ],
               ),
@@ -421,8 +450,14 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                                           42,
                                         ),
                                       ),
-                                      onPressed: () => notifier.acceptQuote(q),
-                                      child: const Text('Accept Quote'),
+                                      onPressed: _acceptingQuoteId == null
+                                          ? () => _acceptQuote(q)
+                                          : null,
+                                      child: Text(
+                                        _acceptingQuoteId == q.id
+                                            ? 'Accepting...'
+                                            : 'Accept Quote',
+                                      ),
                                     ),
                                   ],
                                 ),

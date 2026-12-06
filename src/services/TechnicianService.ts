@@ -140,7 +140,7 @@ export class TechnicianService {
     async findNearby(categoryId: number, latitude: number, longitude: number, maxDistanceKm: number = 20) {
         try {
             const query = `
-                SELECT t.id, t.user_id, t.name, t.phone, t.bio, t.rating, t.total_reviews, t.completed_jobs_count,
+                SELECT t.id, t.user_id, t.name, t.bio, t.rating, t.total_reviews, t.completed_jobs_count,
                        t.verification_status, t.latitude, t.longitude, t.service_radius,
                        (6371 * acos(cos(radians(?)) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(?)) + sin(radians(?)) * sin(radians(t.latitude)))) AS distance
                 FROM technician_profiles t
@@ -168,7 +168,8 @@ export class TechnicianService {
                 distance: this.calculateDistance(latitude, longitude, t.latitude, t.longitude)
             }))
             .filter(t => t.distance <= maxDistanceKm)
-            .sort((a, b) => a.distance - b.distance);
+            .sort((a, b) => a.distance - b.distance)
+            .map(({ phone: _phone, ...technician }) => technician);
     }
 
     async findAvailable(params: AvailableTechnicianQuery) {
@@ -208,7 +209,7 @@ export class TechnicianService {
 
             const query = `
                 SELECT 
-                    t.id, t.user_id, t.name, t.phone, t.avatar_url, t.bio, t.rating, t.total_reviews,
+                    t.id, t.user_id, t.name, t.avatar_url, t.bio, t.rating, t.total_reviews,
                     t.completed_jobs_count, t.verification_status, t.latitude, t.longitude, 
                     t.service_radius, t.is_available,
                     ${distanceSelect},
@@ -269,7 +270,7 @@ export class TechnicianService {
             results.sort((a, b) => b.rating - a.rating);
         }
 
-        return results;
+        return results.map(({ phone: _phone, ...technician }) => technician);
     }
 
     async submitCustomerInquiry(data: {

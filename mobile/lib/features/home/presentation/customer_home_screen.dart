@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/account_tab.dart';
 import '../../../core/widgets/role_switch_action.dart';
+import '../../../core/profile/user_profile_provider.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../jobs/data/job_models.dart';
 import '../../jobs/providers/active_job_provider.dart';
@@ -204,11 +204,22 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                                   .select(categoryId),
                             ),
                             loading: () => const LinearProgressIndicator(),
-                            error: (error, _) => Text(
-                              'Could not load service categories: $error',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
+                            error: (_, _) => Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Could not load service categories. Tap to retry.',
+                                    style: TextStyle(
+                                      color: Theme.of(context).colorScheme.error,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Retry categories',
+                                  onPressed: () => ref.invalidate(categoriesProvider),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -378,122 +389,147 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     );
   }
 
-  void _openInquirySheet(
+  Future<void> _openInquirySheet(
     BuildContext context,
     TechnicianItem worker,
     int? categoryId,
-  ) {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    bool submitting = false;
-
-    showModalBottomSheet(
+  ) async {
+    final sent = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Request Quote from ${worker.name}',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+      builder: (_) => _InquirySheet(worker: worker, categoryId: categoryId),
+    );
+    if (sent == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Quote request sent successfully.')),
+      );
+    }
+  }
+}
+
+class _InquirySheet extends ConsumerStatefulWidget {
+  const _InquirySheet({required this.worker, required this.categoryId});
+  final TechnicianItem worker;
+  final int? categoryId;
+
+  @override
+  ConsumerState<_InquirySheet> createState() => _InquirySheetState();
+}
+
+class _InquirySheetState extends ConsumerState<_InquirySheet> {
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _descriptionCtrl = TextEditingController();
+  bool _submitting = false;
+  bool _loadingProfile = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefillFromAccount();
+  }
+
+  Future<void> _prefillFromAccount() async {
+    try {
+      final profile = await ref.read(userProfileProvider.future);
+      if (!mounted) return;
+      if (_nameCtrl.text.isEmpty) _nameCtrl.text = profile.name;
+      if (_phoneCtrl.text.isEmpty) _phoneCtrl.text = profile.phone;
+    } catch (_) {
+      // The fields remain editable so the request can still be completed.
+    } finally {
+      if (mounted) setState(() => _loadingProfile = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _descriptionCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_nameCtrl.text.trim().isEmpty ||
+        _phoneCtrl.text.trim().isEmpty ||
+        _descriptionCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please fill in all fields.')),
+      );
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      await ref.read(homeRepositoryProvider).submitInquiry(
+        customerName: _nameCtrl.text.trim(),
+        customerPhone: _phoneCtrl.text.trim(),
+        description: _descriptionCtrl.text.trim(),
+        technicianId: widget.worker.id,
+        categoryId: widget.categoryId,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not send quote request: $error')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Request a quote from ${widget.worker.name}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            if (_loadingProfile) const LinearProgressIndicator(),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              enabled: !_submitting,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Your name'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _phoneCtrl,
+              enabled: !_submitting,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone number'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _descriptionCtrl,
+              enabled: !_submitting,
+              minLines: 3,
+              maxLines: 5,
+              decoration: const InputDecoration(labelText: 'Describe the work'),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _submitting ? null : _submit,
+                child: Text(_submitting ? 'Sending...' : 'Send quote request'),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Your Name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Phone Number (+94...)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Describe the job',
-                ),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: submitting
-                    ? null
-                    : () async {
-                        if (nameCtrl.text.trim().isEmpty ||
-                            phoneCtrl.text.trim().isEmpty ||
-                            descCtrl.text.trim().isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Please fill in all fields'),
-                            ),
-                          );
-                          return;
-                        }
-                        setModalState(() => submitting = true);
-                        try {
-                          await ref
-                              .read(homeRepositoryProvider)
-                              .submitInquiry(
-                                customerName: nameCtrl.text.trim(),
-                                customerPhone: phoneCtrl.text.trim(),
-                                description: descCtrl.text.trim(),
-                                technicianId: worker.id,
-                                categoryId: categoryId,
-                              );
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Inquiry sent! The worker will contact you shortly.',
-                                ),
-                              ),
-                            );
-                          }
-                        } catch (e) {
-                          setModalState(() => submitting = false);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Failed to send inquiry: $e'),
-                              ),
-                            );
-                          }
-                        }
-                      },
-                child: submitting
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Send Request'),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -788,47 +824,18 @@ class _WorkerCard extends StatelessWidget {
               ),
             ],
               const SizedBox(height: 9),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: worker.phone));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Copied ${worker.phone} to clipboard'),
-                        ),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 36),
-                      textStyle: const TextStyle(fontSize: 12),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    icon: const Icon(Icons.phone_outlined, size: 16),
-                    label: Text(
-                      worker.phone.isNotEmpty ? worker.phone : 'Contact',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  textStyle: const TextStyle(fontSize: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(0, 36),
-                      textStyle: const TextStyle(fontSize: 12),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    onPressed: onInquire,
-                    icon: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 16,
-                    ),
-                    label: const Text('Request Quote'),
-                  ),
-                ),
-              ],
+                onPressed: onInquire,
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                label: const Text('Request Quote'),
+              ),
             ),
           ],
         ),

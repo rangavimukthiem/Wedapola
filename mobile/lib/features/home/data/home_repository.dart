@@ -93,51 +93,6 @@ class HomeRepository {
   final Dio _dio;
   HomeRepository(this._dio);
 
-  static const List<ServiceCategory> _fallbackCategories = [
-    ServiceCategory(
-      id: 14,
-      nameEn: 'Electrical & Wiring',
-      nameSi: 'විදුලි කාර්මික',
-      groupNameEn: 'Core Technical Trades',
-    ),
-    ServiceCategory(
-      id: 15,
-      nameEn: 'Plumbing & Water Systems',
-      nameSi: 'ජලනල කාර්මික',
-      groupNameEn: 'Core Technical Trades',
-    ),
-    ServiceCategory(
-      id: 16,
-      nameEn: 'AC & Refrigeration',
-      nameSi: 'වායු සමීකරණ',
-      groupNameEn: 'Core Technical Trades',
-    ),
-    ServiceCategory(
-      id: 1,
-      nameEn: 'Tree Pruning & Felling',
-      nameSi: 'ගස් කැපීම',
-      groupNameEn: 'Garden & Estate',
-    ),
-    ServiceCategory(
-      id: 5,
-      nameEn: 'Deep House Cleaning',
-      nameSi: 'නිවෙස් පිරිසිදු කිරීම',
-      groupNameEn: 'Cleaning',
-    ),
-    ServiceCategory(
-      id: 9,
-      nameEn: 'Mobile Mechanic',
-      nameSi: 'වාහන අලුත්වැඩියාව',
-      groupNameEn: 'Vehicle Care',
-    ),
-    ServiceCategory(
-      id: 18,
-      nameEn: 'Masonry & Tiling',
-      nameSi: 'පෙදරේරු සහ ටයිල්',
-      groupNameEn: 'Construction',
-    ),
-  ];
-
   // static const List<TechnicianItem> _fallbackTechnicians = [
   //   TechnicianItem(
   //     id: 1,
@@ -178,15 +133,26 @@ class HomeRepository {
   // ];
 
   Future<List<ServiceCategory>> getCategories() async {
-    try {
-      final response = await _dio.get('/categories');
-      if (response.data is List && (response.data as List).isNotEmpty) {
-        return (response.data as List)
-            .map((e) => ServiceCategory.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
-      }
-    } catch (_) {}
-    return _fallbackCategories;
+    final response = await _dio.get('/categories');
+    final payload = response.data is Map
+        ? response.data['categories'] ?? response.data['data']
+        : response.data;
+    if (payload is! List) {
+      throw const FormatException(
+        'The server returned invalid service categories.',
+      );
+    }
+    final categories = payload
+        .whereType<Map>()
+        .map(
+          (item) => ServiceCategory.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .where((category) => category.id > 0 && category.nameEn.isNotEmpty)
+        .toList();
+    if (categories.isEmpty) {
+      throw const FormatException('No service categories are available yet.');
+    }
+    return categories;
   }
 
   Future<List<TechnicianItem>> getAvailableTechnicians({

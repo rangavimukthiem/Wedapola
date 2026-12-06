@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/profile/user_profile_provider.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../data/kyc_upload_service.dart';
 
@@ -222,6 +223,7 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
             },
           );
       await ref.read(appModeProvider.notifier).setWorkerKycStatus('PENDING');
+      ref.invalidate(userProfileProvider);
       if (mounted) {
         _showMessage('KYC submitted. Your profile is pending admin review.');
         context.go('/');

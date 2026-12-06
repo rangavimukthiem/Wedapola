@@ -150,6 +150,7 @@
         <button class="nav-item" onclick="showPage('workers',this)"><span>👷</span> Workers</button>
         <button class="nav-item" onclick="showPage('kyc',this)"><span>🪪</span> KYC Queue</button>
         <button class="nav-item" onclick="showPage('inquiries',this)"><span>📩</span> Inquiries</button>
+        <button class="nav-item" onclick="showPage('jobs',this)"><span>Jobs</span></button>
       </nav>
       <div class="sidebar-footer">
         <button class="btn-logout" onclick="doLogout()">↩ Sign Out</button>
@@ -176,6 +177,33 @@
             <div style="font-size:2.5rem;margin-bottom:8px">👋</div>
             Welcome to Wedapola Admin. Use the sidebar to manage workers, KYC approvals and customer inquiries.
           </div>
+        </div>
+
+        <div id="page-jobs" class="page">
+          <div class="section-header">
+            <h2>All Jobs</h2>
+            <div class="filter-row">
+              <input type="search" id="jobSearch" placeholder="Search job, service, customer..." oninput="loadJobs()" style="min-width:240px" />
+              <select id="jobStatusFilter" onchange="loadJobs()">
+                <option value="ALL">All Statuses</option>
+                <option value="ACCEPTED">Accepted</option>
+                <option value="TECHNICIAN_ON_THE_WAY">Worker on the way</option>
+                <option value="ARRIVED">Arrived</option>
+                <option value="IN_PROGRESS">In progress</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="CUSTOMER_CONFIRMED">Customer confirmed</option>
+                <option value="REVIEWED">Reviewed</option>
+                <option value="CANCELLED">Cancelled</option>
+                <option value="DISPUTED">Disputed</option>
+              </select>
+            </div>
+          </div>
+          <div class="tbl-wrap"><div class="tbl-scroll">
+            <table>
+              <thead><tr><th>Job</th><th>Service</th><th>Customer</th><th>Worker</th><th>Status</th><th>Agreed Amount</th><th>Requested</th></tr></thead>
+              <tbody id="jobsTable"><tr><td colspan="7" style="text-align:center;padding:40px"><div class="spinner"></div></td></tr></tbody>
+            </table>
+          </div></div>
         </div>
 
         <div id="page-workers" class="page">
@@ -290,8 +318,9 @@
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     document.getElementById('page-'+id).classList.add('active');
     btn.classList.add('active');
-    document.getElementById('pageTitle').textContent = {dashboard:'Dashboard',workers:'Workers',kyc:'KYC Queue',inquiries:'Inquiries'}[id]||id;
+    document.getElementById('pageTitle').textContent = {dashboard:'Dashboard',jobs:'Jobs',workers:'Workers',kyc:'KYC Queue',inquiries:'Inquiries'}[id]||id;
     if(id==='dashboard') loadStats();
+    if(id==='jobs') loadJobs();
     if(id==='workers') loadWorkers();
     if(id==='kyc') loadKyc();
     if(id==='inquiries') loadInquiries();
@@ -314,6 +343,43 @@
       `;
     } catch(e) {
       document.getElementById('statsGrid').innerHTML = `<div class="stat-card" style="color:var(--red)">${esc(e.message||'Unable to load dashboard stats')}</div>`;
+    }
+  }
+
+  async function loadJobs() {
+    const table = document.getElementById('jobsTable');
+    if (!table) return;
+    table.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px"><div class="spinner"></div></td></tr>';
+    try {
+      const search = document.getElementById('jobSearch').value.trim();
+      const status = document.getElementById('jobStatusFilter').value;
+      const params = new URLSearchParams({status});
+      if (search) params.set('search', search);
+      const r = await af('/api/admin/jobs?' + params.toString());
+      const list = await r.json();
+      if (!r.ok) throw new Error(list.error || 'Unable to load jobs');
+      if (!list.length) {
+        table.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--muted)">No jobs match these filters.</td></tr>';
+        return;
+      }
+      table.innerHTML = list.map(job => {
+        const statusClass = ['COMPLETED','CUSTOMER_CONFIRMED','REVIEWED'].includes(job.status) ? 'b-resolved' :
+          job.status === 'DISPUTED' || job.status === 'CANCELLED' ? 'b-pending' :
+          job.status === 'IN_PROGRESS' || job.status === 'ARRIVED' ? 'b-contacted' : 'b-new';
+        const requested = job.start_date ? new Date(job.start_date).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}) : '—';
+        const amount = job.agreed_total == null ? '—' : 'LKR ' + Number(job.agreed_total).toLocaleString('en-LK');
+        return `<tr>
+          <td><div style="font-weight:600">#${esc(job.id)}</div><div style="font-size:0.72rem;color:var(--muted)">Request #${esc(job.request_id)}</div></td>
+          <td><div style="font-weight:500">${esc(job.category_name||'Service')}</div><div style="font-size:0.72rem;color:var(--muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(job.description||'')}">${esc(job.description||'')}</div></td>
+          <td><div style="font-weight:500">${esc(job.customer_name||'—')}</div><div style="font-size:0.72rem;color:var(--muted)">${esc(job.location_label||'')}</div></td>
+          <td>${esc(job.technician_name||'Unassigned')}</td>
+          <td><span class="badge ${statusClass}">${esc(job.status.replace(/_/g,' '))}</span></td>
+          <td style="font-variant-numeric:tabular-nums">${esc(amount)}</td>
+          <td><div>${requested}</div><div style="font-size:0.72rem;color:var(--muted)">${new Date(job.created_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</div></td>
+        </tr>`;
+      }).join('');
+    } catch (e) {
+      table.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--red)">${esc(e.message||'Unable to load jobs')}</td></tr>`;
     }
   }
 

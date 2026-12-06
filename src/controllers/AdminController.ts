@@ -27,6 +27,17 @@ export class AdminController {
         }
     }
 
+    async getJobs(req: Request, res: Response): Promise<void> {
+        try {
+            const { status, search } = req.query;
+            const jobs = await adminService.getJobs(status as string, search as string);
+            res.status(200).json(jobs);
+        } catch (error: any) {
+            console.error('Admin job list error:', error);
+            res.status(500).json({ error: 'Failed to retrieve jobs' });
+        }
+    }
+
     async getTechnicians(req: Request, res: Response): Promise<void> {
         try {
             const { status, search } = req.query;

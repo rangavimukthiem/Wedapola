@@ -290,11 +290,14 @@ class ActiveJob {
   double get finalBillTotal => baseQuoteTotal + approvedExtraCost;
 
   ActiveJob copyWith({
+    int? id,
     JobStatus? status,
+    String? startPin,
     String? workerName,
     String? workerPhone,
     String? workerKycBadge,
     double? workerRating,
+    bool clearWorkerDetails = false,
     double? baseQuoteTotal,
     double? pendingExtraCost,
     String? pendingExtraReason,
@@ -309,22 +312,26 @@ class ActiveJob {
     DateTime? endDate,
   }) {
     return ActiveJob(
-      id: id,
+      id: id ?? this.id,
       categoryName: categoryName,
       description: description,
       status: status ?? this.status,
       equipmentProvided: equipmentProvided,
       nearHazard: nearHazard,
-      startPin: startPin,
+      startPin: startPin ?? this.startPin,
       clientName: clientName,
       clientPhone: clientPhone,
       locationLabel: locationLabel,
       latitude: latitude,
       longitude: longitude,
-      workerName: workerName ?? this.workerName,
-      workerPhone: workerPhone ?? this.workerPhone,
-      workerKycBadge: workerKycBadge ?? this.workerKycBadge,
-      workerRating: workerRating ?? this.workerRating,
+      workerName: clearWorkerDetails ? null : workerName ?? this.workerName,
+      workerPhone: clearWorkerDetails ? null : workerPhone ?? this.workerPhone,
+      workerKycBadge: clearWorkerDetails
+          ? null
+          : workerKycBadge ?? this.workerKycBadge,
+      workerRating: clearWorkerDetails
+          ? null
+          : workerRating ?? this.workerRating,
       baseQuoteTotal: baseQuoteTotal ?? this.baseQuoteTotal,
       pendingExtraCost: clearPendingExtra
           ? 0

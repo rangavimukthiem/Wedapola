@@ -12,6 +12,7 @@ router.use(authenticateToken);
 router.use(requireRole(['ADMIN']));
 
 router.get('/stats', adminController.getStats.bind(adminController));
+router.get('/jobs', adminController.getJobs.bind(adminController));
 router.get('/technicians', adminController.getTechnicians.bind(adminController));
 router.get('/kyc', adminController.getKycQueue.bind(adminController));
 router.get('/kyc/:id/documents/:docType', adminController.getKycDocument.bind(adminController));

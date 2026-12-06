@@ -72,6 +72,50 @@ export class AdminService {
         };
     }
 
+    async getJobs(status?: string, search?: string) {
+        const conditions: string[] = [];
+        const params: any[] = [];
+        const allowedStatuses = [
+            'ACCEPTED', 'TECHNICIAN_ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS',
+            'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED', 'CANCELLED', 'DISPUTED'
+        ];
+
+        if (status && status !== 'ALL' && allowedStatuses.includes(status)) {
+            conditions.push('j.status = ?');
+            params.push(status);
+        }
+        if (search?.trim()) {
+            const term = `%${search.trim()}%`;
+            conditions.push(`(
+                CAST(j.id AS CHAR) LIKE ? OR CAST(j.request_id AS CHAR) LIKE ? OR
+                sr.description LIKE ? OR sr.location_label LIKE ? OR sc.name_en LIKE ? OR
+                cp.name LIKE ? OR tp.name LIKE ?
+            )`);
+            params.push(term, term, term, term, term, term, term);
+        }
+
+        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+        const [rows]: any = await pool.execute(`
+            SELECT
+                j.id, j.request_id, j.status, j.created_at, j.updated_at,
+                sr.description, sr.location_label, sr.start_date, sr.urgency,
+                sc.name_en AS category_name,
+                cp.name AS customer_name,
+                tp.name AS technician_name,
+                q.total AS agreed_total
+            FROM jobs j
+            JOIN service_requests sr ON sr.id = j.request_id
+            JOIN service_categories sc ON sc.id = sr.category_id
+            LEFT JOIN customer_profiles cp ON cp.id = j.customer_id
+            LEFT JOIN technician_profiles tp ON tp.id = j.technician_id
+            LEFT JOIN quotes q ON q.id = j.quote_id
+            ${where}
+            ORDER BY j.created_at DESC
+            LIMIT 100
+        `, params);
+        return rows;
+    }
+
     async getTechnicians(status?: string, search?: string) {
         let whereClause = "1=1";
         const params: any[] = [];

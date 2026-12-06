@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../network/api_client.dart';
+import '../profile/user_profile_provider.dart';
 
 class AccountAvatarButton extends ConsumerStatefulWidget {
   const AccountAvatarButton({super.key});
@@ -17,32 +18,6 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
   final ImagePicker _imagePicker = ImagePicker();
   String? _avatarUrl;
   bool _isUploading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadAvatar();
-  }
-
-  Future<void> _loadAvatar() async {
-    try {
-      final response = await ref.read(dioProvider).get('/users/me');
-      final data = response.data;
-      final profile = data is Map ? data['profile'] : null;
-      final avatarUrl = profile is Map
-          ? profile['avatar_url']?.toString()
-          : null;
-      if (mounted) {
-        setState(() => _avatarUrl = avatarUrl);
-      }
-    } on DioException catch (error) {
-      if (mounted) {
-        _showMessage(
-          _serverMessage(error, 'Could not load your profile photo.'),
-        );
-      }
-    }
-  }
 
   Future<void> _selectAndUploadAvatar() async {
     XFile? image;
@@ -92,6 +67,7 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
       }
       if (mounted) {
         setState(() => _avatarUrl = avatarUrl);
+        ref.invalidate(userProfileProvider);
         _showMessage('Profile photo updated.');
       }
     } on DioException catch (error) {
@@ -141,6 +117,7 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final avatarUrl = _avatarUrl ?? ref.watch(userProfileProvider).valueOrNull?.avatarUrl;
 
     return IconButton(
       tooltip: 'Change profile photo',
@@ -154,14 +131,14 @@ class _AccountAvatarButtonState extends ConsumerState<AccountAvatarButton> {
           : CircleAvatar(
               radius: 19,
               backgroundColor: colorScheme.primaryContainer,
-              child: _avatarUrl == null
+              child: avatarUrl == null
                   ? Icon(
                       Icons.person_rounded,
                       color: colorScheme.onPrimaryContainer,
                     )
                   : ClipOval(
                       child: Image.network(
-                        _avatarUrl!,
+                        avatarUrl,
                         width: 38,
                         height: 38,
                         fit: BoxFit.cover,

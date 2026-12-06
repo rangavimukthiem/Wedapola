@@ -65,8 +65,60 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
       final raw = prefs.getString('${_cacheKey}_$scope');
       if (raw != null && raw.isNotEmpty) {
         state = ActiveJob.fromJson(jsonDecode(raw));
+        final cached = state!;
+        if (cached.status.index >= JobStatus.accepted.index &&
+            !RegExp(r'^\d{4}$').hasMatch(cached.startPin)) {
+          await _recoverAcceptedJob(cached);
+        }
       }
     } catch (_) {}
+  }
+
+  Future<void> _recoverAcceptedJob(ActiveJob cached) async {
+    try {
+      final response = await ref.read(dioProvider).get('/jobs');
+      if (response.data is! List) return;
+      final rows = (response.data as List).whereType<Map>();
+      Map? matchingJob;
+      for (final row in rows) {
+        if ('${row['request_id']}' == '${cached.id}') {
+          matchingJob = row;
+          break;
+        }
+      }
+      if (matchingJob != null &&
+          RegExp(r'^\d{4}$').hasMatch('${matchingJob['start_pin'] ?? ''}')) {
+        final recovered = cached.copyWith(
+          id: int.tryParse('${matchingJob['id']}') ?? cached.id,
+          startPin: matchingJob['start_pin'].toString(),
+          workerName: matchingJob['technician_name']?.toString(),
+          workerPhone: matchingJob['technician_phone']?.toString(),
+          baseQuoteTotal:
+              double.tryParse('${matchingJob['agreed_total'] ?? 0}') ??
+              cached.baseQuoteTotal,
+        );
+        state = recovered;
+        await _saveToCache(recovered);
+        return;
+      }
+
+      // Old local-only acceptance had no server job or PIN. Reopen the request
+      // so the customer can accept the quote through the server-backed flow.
+      final reopened = cached.copyWith(
+        status: JobStatus.openForQuotes,
+        startPin: '',
+        workerName: null,
+        workerPhone: null,
+        workerKycBadge: null,
+        workerRating: null,
+        clearWorkerDetails: true,
+        baseQuoteTotal: 0,
+      );
+      state = reopened;
+      await _saveToCache(reopened);
+    } catch (_) {
+      // Keep the cached state if the server cannot be reached during restore.
+    }
   }
 
   Future<void> _saveToCache(ActiveJob? job) async {
@@ -156,8 +208,25 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
 
   Future<void> acceptQuote(QuoteItem quote) async {
     if (state == null) return;
+    final requestId = state!.id;
+    final response = await ref
+        .read(dioProvider)
+        .put('/quotes/${quote.id}/accept');
+    final data = response.data;
+    final jobId = data is Map ? int.tryParse('${data['jobId']}') : null;
+    final startPin = data is Map ? data['startPin']?.toString() : null;
+    if (jobId == null ||
+        jobId < 1 ||
+        startPin == null ||
+        !RegExp(r'^\d{4}$').hasMatch(startPin)) {
+      throw const FormatException(
+        'The server did not return the accepted job and 4-digit start PIN.',
+      );
+    }
     final updated = state!.copyWith(
+      id: jobId,
       status: JobStatus.accepted,
+      startPin: startPin,
       workerName: quote.technicianName,
       workerPhone: quote.technicianPhone,
       workerKycBadge: quote.kycBadge,
@@ -166,6 +235,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     );
     state = updated;
     await _saveToCache(updated);
+    ref.invalidate(customerRequestsProvider);
+    ref.invalidate(requestQuotesProvider(requestId));
   }
 
   Future<void> markOnTheWay() async {

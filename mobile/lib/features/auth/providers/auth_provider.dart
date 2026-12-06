@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/profile/user_profile_provider.dart';
 import '../data/auth_repository.dart';
 import 'auth_session_provider.dart';
 import 'app_mode_provider.dart';
@@ -59,6 +60,7 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await repository.signInWithGoogle();
       ref.read(authSessionExpiredProvider.notifier).reset();
+      ref.invalidate(userProfileProvider);
       await ref.read(appModeProvider.notifier).reloadForCurrentAccount();
       ref.invalidate(activeJobProvider);
       ref.invalidate(workerLeadsProvider);
@@ -85,7 +87,10 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  void finishProfileSetup() => state = AuthAuthenticated();
+  void finishProfileSetup() {
+    ref.invalidate(userProfileProvider);
+    state = AuthAuthenticated();
+  }
 
   Future<void> logout() async {
     final repository = ref.read(authRepositoryProvider);
@@ -93,6 +98,7 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       await repository.signOut();
       ref.read(authSessionExpiredProvider.notifier).reset();
+      ref.invalidate(userProfileProvider);
       await ref.read(appModeProvider.notifier).reloadForCurrentAccount();
       ref.invalidate(activeJobProvider);
       ref.invalidate(workerLeadsProvider);

@@ -7,6 +7,7 @@ import '../../features/auth/providers/app_mode_provider.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import 'account_avatar_button.dart';
 import 'role_switch_action.dart';
+import '../profile/user_profile_provider.dart';
 
 class AccountTab extends ConsumerWidget {
   const AccountTab({super.key});
@@ -89,75 +90,13 @@ class _AccountProfileCard extends ConsumerStatefulWidget {
 }
 
 class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
-  String? _name;
-  String? _email;
-  String? _error;
-  bool _loading = true;
   bool _saving = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadProfile();
-  }
-
-  Future<void> _loadProfile() async {
-    try {
-      final response = await ref.read(dioProvider).get('/users/me');
-      final data = response.data;
-      final profile = data is Map ? data['profile'] : null;
-      if (data is! Map || profile is! Map) {
-        throw const FormatException(
-          'The account profile response was invalid.',
-        );
-      }
-      if (!mounted) return;
-      setState(() {
-        _name = profile['name']?.toString();
-        _email = data['email']?.toString();
-        _error = null;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error =
-            error is DioException &&
-                error.response?.data is Map &&
-                error.response?.data['error'] is String
-            ? error.response!.data['error'] as String
-            : 'Could not load your account details.';
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _editName() async {
-    final controller = TextEditingController(text: _name ?? '');
+  Future<void> _editName(String currentName) async {
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Update your name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          maxLength: 255,
-          decoration: const InputDecoration(labelText: 'Name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _RenameNameDialog(initialName: currentName),
     );
-    controller.dispose();
     if (name == null || !mounted) return;
     if (name.isEmpty) {
       _showMessage('Name cannot be empty.');
@@ -170,10 +109,7 @@ class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
           .read(dioProvider)
           .put('/users/me/profile', data: {'name': name});
       if (mounted) {
-        setState(() {
-          _name = name;
-          _error = null;
-        });
+        ref.invalidate(userProfileProvider);
         _showMessage('Name updated.');
       }
     } on DioException catch (error) {
@@ -199,11 +135,6 @@ class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
-    ref.listen(authStateProvider, (previous, next) {
-      if (next is AuthAuthenticated && previous is! AuthAuthenticated) {
-        _loadProfile();
-      }
-    });
     if (authState is! AuthAuthenticated) {
       return Card(
         child: ListTile(
@@ -213,31 +144,90 @@ class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
         ),
       );
     }
+    final profileAsync = ref.watch(userProfileProvider);
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: AccountAvatarButton(key: ValueKey(_email)),
-        title: Text(
-          _loading
-              ? 'Loading profile...'
-              : _name?.isNotEmpty == true
-              ? _name!
-              : 'Your name',
+      child: profileAsync.when(
+        loading: () => const ListTile(
+          leading: CircleAvatar(child: Icon(Icons.person_outline_rounded)),
+          title: Text('Loading profile...'),
         ),
-        subtitle: Text(_error ?? _email ?? 'Email address unavailable'),
-        trailing: _saving
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : IconButton(
-                tooltip: 'Edit name',
-                onPressed: _loading ? null : _editName,
-                icon: const Icon(Icons.edit_outlined),
-              ),
+        error: (error, _) => ListTile(
+          leading: const Icon(Icons.person_outline_rounded),
+          title: const Text('Could not load your account details.'),
+          trailing: IconButton(
+            tooltip: 'Retry',
+            onPressed: () => ref.invalidate(userProfileProvider),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ),
+        data: (profile) => ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          leading: AccountAvatarButton(key: ValueKey(profile.email)),
+          title: Text(profile.name.isNotEmpty ? profile.name : 'Your name'),
+          subtitle: Text(profile.email.isNotEmpty ? profile.email : 'Email address unavailable'),
+          trailing: _saving
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : IconButton(
+                  tooltip: 'Edit name',
+                  onPressed: () => _editName(profile.name),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+        ),
       ),
+    );
+  }
+}
+
+class _RenameNameDialog extends StatefulWidget {
+  const _RenameNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameNameDialog> createState() => _RenameNameDialogState();
+}
+
+class _RenameNameDialogState extends State<_RenameNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Update your name'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        maxLength: 255,
+        decoration: const InputDecoration(labelText: 'Name'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }
