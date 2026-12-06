@@ -105,6 +105,29 @@ export class JobService {
         return [];
     }
 
+    async getQuotes(userId: number, requestId: number) {
+        const customerId = await this.getCustomerProfileId(userId);
+        const [requests]: any = await pool.execute(
+            'SELECT id FROM service_requests WHERE id = ? AND customer_id = ?',
+            [requestId, customerId]
+        );
+        if (requests.length === 0) throw new Error('Request not found');
+
+        const [quotes]: any = await pool.execute(
+            `SELECT q.id, q.technician_id AS technicianId, tp.name AS technicianName,
+                    tp.phone AS technicianPhone,
+                    tp.verification_status AS kycBadge, tp.rating,
+                    q.labor_cost AS laborCost, q.material_cost AS materialCost,
+                    q.available_time AS availableTime, q.description AS notes
+             FROM quotes q
+             JOIN technician_profiles tp ON tp.id = q.technician_id
+             WHERE q.request_id = ?
+             ORDER BY q.created_at DESC`,
+            [requestId]
+        );
+        return quotes;
+    }
+
     async submitQuote(userId: number, requestId: number, data: any) {
         const technicianId = await this.getTechnicianProfileId(userId);
         const [workerRows]: any = await pool.execute(
@@ -164,13 +187,17 @@ export class JobService {
             [requestId]
         );
         if (reqRows.length > 0) {
-            await notificationService.sendNotification(
-                reqRows[0].user_id,
-                'IN_APP',
-                'QUOTE_RECEIVED',
-                'New Quote Received',
-                `You received a quote of LKR ${total.toFixed(2)} for request #${requestId}.`
-            );
+            try {
+                await notificationService.sendNotification(
+                    reqRows[0].user_id,
+                    'IN_APP',
+                    'QUOTE_RECEIVED',
+                    'New Quote Received',
+                    `You received a quote of LKR ${total.toFixed(2)} for request #${requestId}.`
+                );
+            } catch (notificationError) {
+                console.warn('Quote saved, but customer notification failed:', notificationError);
+            }
         }
 
         return { id: result.insertId, total };

@@ -14,6 +14,7 @@ router.use(authenticateToken);
 // Requests
 router.post('/requests', requireRole(['CUSTOMER']), jobController.createRequest.bind(jobController));
 router.get('/requests', jobController.getRequests.bind(jobController));
+router.get('/requests/:id/quotes', requireRole(['CUSTOMER']), jobController.getQuotes.bind(jobController));
 
 // Quotes
 router.post('/requests/:id/quotes', requireRole(['TECHNICIAN']), jobController.submitQuote.bind(jobController));

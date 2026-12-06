@@ -14,6 +14,34 @@ final workerLeadsProvider =
     NotifierProvider<WorkerLeadsNotifier, List<OpenJobLead>>(
       WorkerLeadsNotifier.new,
     );
+final customerRequestsProvider = FutureProvider<List<CustomerRequest>>((
+  ref,
+) async {
+  final response = await ref.read(dioProvider).get('/requests');
+  if (response.data is! List) {
+    throw const FormatException(
+      'The server returned an invalid customer requests list.',
+    );
+  }
+  return (response.data as List)
+      .map((item) => CustomerRequest.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+});
+
+final requestQuotesProvider = FutureProvider.family<List<QuoteItem>, int>((
+  ref,
+  requestId,
+) async {
+  final response = await ref
+      .read(dioProvider)
+      .get('/requests/$requestId/quotes');
+  if (response.data is! List) {
+    throw const FormatException('The server returned an invalid quotes list.');
+  }
+  return (response.data as List)
+      .map((item) => QuoteItem.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+});
 
 class ActiveJobNotifier extends Notifier<ActiveJob?> {
   static const _cacheKey = 'wedapola_cached_active_job';
@@ -259,6 +287,9 @@ class WorkerLeadsNotifier extends Notifier<List<OpenJobLead>> {
             'description': description,
           },
         );
+  }
+
+  void markQuoteSubmitted(int requestId) {
     state = [
       for (final lead in state)
         if (lead.requestId == requestId)

@@ -332,12 +332,14 @@
         const vs=t.verification_status;
         const bc=vs==='PRO'?'b-pro':vs==='TRUSTED'?'b-trusted':vs==='BASIC_VERIFIED'?'b-basic':'b-pending';
         const wa=fwa(t.phone);
+        const rating=Number(t.rating);
+        const ratingText=(Number.isFinite(rating)?rating:0).toFixed(1);
         return `<tr>
           <td><div style="font-weight:500">${esc(t.name)}</div><div style="font-size:0.72rem;color:var(--muted)">ID #${t.id}</div></td>
           <td><div class="phone-mono">${esc(t.phone||'—')}</div>${t.phone?`<a href="https://wa.me/${wa}" target="_blank" class="wa-link">💬 WhatsApp</a>`:''}</td>
           <td style="max-width:160px;font-size:0.78rem;color:var(--muted)">${esc(t.categories||'General')}</td>
           <td><span class="badge ${bc}">${vs.replace(/_/g,' ')}</span></td>
-          <td><span class="stars-sm">★</span> ${(t.rating||0).toFixed(1)} <span class="text-muted">(${t.total_reviews||0})</span></td>
+          <td><span class="stars-sm">★</span> ${ratingText} <span class="text-muted">(${t.total_reviews||0})</span></td>
           <td>${t.completed_jobs_count||0}</td>
           <td><div class="action-btns">
             ${vs!=='BASIC_VERIFIED'?`<button class="btn-sm btn-approve" onclick="setStatus(${t.id},'BASIC_VERIFIED')">Basic</button>`:''}

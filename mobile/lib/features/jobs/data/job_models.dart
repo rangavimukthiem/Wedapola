@@ -72,18 +72,32 @@ class QuoteItem {
     'notes': notes,
   };
 
-  factory QuoteItem.fromJson(Map<String, dynamic> json) => QuoteItem(
-    id: json['id'] ?? 0,
-    technicianId: json['technicianId'] ?? 0,
-    technicianName: json['technicianName'] ?? '',
-    technicianPhone: json['technicianPhone'] ?? '',
-    kycBadge: json['kycBadge'] ?? 'BASIC_VERIFIED',
-    rating: (json['rating'] ?? 4.8).toDouble(),
-    laborCost: (json['laborCost'] ?? 0).toDouble(),
-    materialCost: (json['materialCost'] ?? 0).toDouble(),
-    etaText: json['etaText'] ?? '30 mins',
-    notes: json['notes'] ?? '',
-  );
+  factory QuoteItem.fromJson(Map<String, dynamic> json) {
+    final notes = json['notes']?.toString() ?? '';
+    final etaMatch = RegExp(
+      r'^Arrival ETA:\s*(.+)$',
+      multiLine: true,
+    ).firstMatch(notes);
+    final etaText =
+        json['etaText']?.toString() ??
+        json['availableTime']?.toString() ??
+        etaMatch?.group(1) ??
+        'Not specified';
+    return QuoteItem(
+      id: int.tryParse('${json['id'] ?? 0}') ?? 0,
+      technicianId: int.tryParse('${json['technicianId'] ?? 0}') ?? 0,
+      technicianName: json['technicianName']?.toString() ?? '',
+      technicianPhone: json['technicianPhone']?.toString() ?? '',
+      kycBadge: json['kycBadge']?.toString() ?? 'BASIC_VERIFIED',
+      rating: double.tryParse('${json['rating'] ?? 0}') ?? 0,
+      laborCost: double.tryParse('${json['laborCost'] ?? 0}') ?? 0,
+      materialCost: double.tryParse('${json['materialCost'] ?? 0}') ?? 0,
+      etaText: etaText,
+      notes: etaMatch == null
+          ? notes
+          : notes.replaceFirst(etaMatch.group(0)!, '').trim(),
+    );
+  }
 }
 
 class OpenJobLead {
@@ -149,6 +163,48 @@ class OpenJobLead {
     urgency: urgency,
     quoteSubmitted: quoteSubmitted ?? this.quoteSubmitted,
   );
+}
+
+class CustomerRequest {
+  final int id;
+  final String categoryName;
+  final String description;
+  final String status;
+  final String locationLabel;
+  final DateTime? createdAt;
+
+  const CustomerRequest({
+    required this.id,
+    required this.categoryName,
+    required this.description,
+    required this.status,
+    required this.locationLabel,
+    this.createdAt,
+  });
+
+  String get statusLabel {
+    switch (status) {
+      case 'REQUESTED':
+        return 'Open for quotes';
+      case 'QUOTED':
+        return 'Quotes received';
+      default:
+        return status.replaceAll('_', ' ').toLowerCase();
+    }
+  }
+
+  factory CustomerRequest.fromJson(Map<String, dynamic> json) {
+    return CustomerRequest(
+      id: int.tryParse('${json['id'] ?? 0}') ?? 0,
+      categoryName: json['category_name_en']?.toString() ?? 'Service request',
+      description: json['description']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'REQUESTED',
+      locationLabel: json['location_label']?.toString() ?? '',
+      createdAt: json['created_at'] == null
+          ? null
+          : DateTime.tryParse(json['created_at'].toString()),
+    );
+  }
 }
 
 class ActiveJob {

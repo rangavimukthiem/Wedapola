@@ -32,6 +32,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     final techniciansAsync = ref.watch(availableTechniciansProvider);
     final selectedCat = ref.watch(selectedCategoryProvider);
     final activeJob = ref.watch(activeJobProvider);
+    final customerRequestsAsync = _selectedTabIndex == 1
+        ? ref.watch(customerRequestsProvider)
+        : null;
     final mode = ref.watch(appModeProvider);
 
     return Scaffold(
@@ -261,7 +264,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
               ),
             )
           : _selectedTabIndex == 1
-          ? _buildCustomerJobsTab(activeJob)
+          ? _buildCustomerJobsTab(customerRequestsAsync!)
           : const AccountTab(),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTabIndex,
@@ -289,68 +292,74 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     );
   }
 
-  Widget _buildCustomerJobsTab(ActiveJob? activeJob) {
-    if (activeJob == null) {
-      return Center(
+  Widget _buildCustomerJobsTab(
+    AsyncValue<List<CustomerRequest>> requestsAsync,
+  ) {
+    return requestsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.assignment_outlined,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'No active jobs yet',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              const Text('Could not load your jobs.'),
               const SizedBox(height: 8),
-              const Text(
-                'Post a job request to connect with nearby workers.',
+              Text(
+                error.toString(),
                 textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: () => context.push('/post-job'),
-                icon: const Icon(Icons.add_task_rounded),
-                label: const Text('Post a job'),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => ref.invalidate(customerRequestsProvider),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
               ),
             ],
           ),
         ),
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text('Your jobs', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: Icon(
-              Icons.engineering_rounded,
-              color: Theme.of(context).colorScheme.primary,
+      ),
+      data: (requests) => RefreshIndicator(
+        onRefresh: () async => ref.invalidate(customerRequestsProvider),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Your jobs (${requests.length})',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                IconButton(
+                  tooltip: 'Refresh jobs',
+                  onPressed: () => ref.invalidate(customerRequestsProvider),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
             ),
-            title: Text(
-              'Job #${activeJob.id} • ${activeJob.status.label}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+            if (requests.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Text(
+                  'No job requests yet. Post a job to connect with nearby workers.',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              ...requests.map(
+                (request) => _CustomerRequestCard(request: request),
+              ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/post-job'),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Post another job'),
             ),
-            subtitle: Text(activeJob.categoryName),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/active-job'),
-          ),
+          ],
         ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: () => context.push('/post-job'),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Post another job'),
-        ),
-      ],
+      ),
     );
   }
 
@@ -472,6 +481,114 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CustomerRequestCard extends ConsumerStatefulWidget {
+  const _CustomerRequestCard({required this.request});
+
+  final CustomerRequest request;
+
+  @override
+  ConsumerState<_CustomerRequestCard> createState() =>
+      _CustomerRequestCardState();
+}
+
+class _CustomerRequestCardState extends ConsumerState<_CustomerRequestCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final request = widget.request;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ExpansionTile(
+        onExpansionChanged: (expanded) => setState(() => _expanded = expanded),
+        leading: const Icon(Icons.assignment_outlined),
+        title: Text(
+          '${request.categoryName} • Job #${request.id}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${request.statusLabel}${request.locationLabel.isEmpty ? '' : ' • ${request.locationLabel}'}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(request.description),
+                ),
+                if (_expanded) ...[
+                  const SizedBox(height: 12),
+                  _RequestQuotes(requestId: request.id),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RequestQuotes extends ConsumerWidget {
+  const _RequestQuotes({required this.requestId});
+
+  final int requestId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quotesAsync = ref.watch(requestQuotesProvider(requestId));
+    return quotesAsync.when(
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: CircularProgressIndicator(),
+        ),
+      ),
+      error: (error, _) => Row(
+        children: [
+          const Expanded(child: Text('Could not load quotes for this job.')),
+          IconButton(
+            tooltip: 'Retry loading quotes',
+            onPressed: () => ref.invalidate(requestQuotesProvider(requestId)),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      data: (quotes) => quotes.isEmpty
+          ? const Text('No quotes received yet.')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Quotes (${quotes.length})',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                ...quotes.map(
+                  (quote) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.engineering_outlined),
+                    title: Text(
+                      '${quote.technicianName} • LKR ${quote.total.toStringAsFixed(0)}',
+                    ),
+                    subtitle: Text(
+                      '${quote.kycBadge} • ETA: ${quote.etaText}'
+                      '${quote.notes.isEmpty ? '' : '\n${quote.notes}'}',
+                    ),
+                    isThreeLine: quote.notes.isNotEmpty,
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

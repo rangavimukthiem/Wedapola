@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +20,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   final _pinCtrl = TextEditingController();
   int _selectedStars = 5;
   final Set<String> _selectedTags = {'⏱️ On Time • වේලාවට පැමිණියා'};
+  Timer? _quoteRefreshTimer;
 
   static const List<String> _bilingualChips = [
     '⏱️ On Time • වේලාවට පැමිණියා',
@@ -27,9 +31,39 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _quoteRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted) return;
+      final job = ref.read(activeJobProvider);
+      if (job == null ||
+          job.status != JobStatus.openForQuotes ||
+          ref.read(appModeProvider).role != AppRole.client) {
+        return;
+      }
+      ref.invalidate(requestQuotesProvider(job.id));
+    });
+  }
+
+  @override
   void dispose() {
+    _quoteRefreshTimer?.cancel();
     _pinCtrl.dispose();
     super.dispose();
+  }
+
+  String _quotesLoadError(Object error) {
+    if (error is DioException) {
+      final responseData = error.response?.data;
+      if (responseData is Map && responseData['error'] is String) {
+        return responseData['error'] as String;
+      }
+      if (error.response == null) {
+        return 'Cannot reach the Wedapola API. Check your connection.';
+      }
+      return 'Could not load quotes (HTTP ${error.response?.statusCode}).';
+    }
+    return 'Could not load quotes: $error';
   }
 
   @override
@@ -69,6 +103,10 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       );
     }
 
+    final quotesAsync = !isWorker && job.status == JobStatus.openForQuotes
+        ? ref.watch(requestQuotesProvider(job.id))
+        : null;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
@@ -96,7 +134,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
           const SizedBox(height: 14),
           _buildDetailsCard(job, isWorker),
           const SizedBox(height: 14),
-          _buildStageBody(context, job, isWorker),
+          _buildStageBody(context, job, isWorker, quotesAsync),
         ],
       ),
     );
@@ -256,7 +294,12 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     );
   }
 
-  Widget _buildStageBody(BuildContext context, ActiveJob job, bool isWorker) {
+  Widget _buildStageBody(
+    BuildContext context,
+    ActiveJob job,
+    bool isWorker,
+    AsyncValue<List<QuoteItem>>? quotesAsync,
+  ) {
     final notifier = ref.read(activeJobProvider.notifier);
 
     switch (job.status) {
@@ -294,77 +337,120 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Incoming Quotes',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Incoming Quotes',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                IconButton(
+                  tooltip: 'Refresh quotes',
+                  onPressed: () =>
+                      ref.invalidate(requestQuotesProvider(job.id)),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
-            if (job.quotes.isEmpty)
-              const Card(
+            quotesAsync!.when(
+              data: (quotes) => quotes.isEmpty
+                  ? const Card(
+                      color: Colors.white,
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'Your request is posted. Worker quotes will appear here.',
+                        ),
+                      ),
+                    )
+                  : Column(
+                      children: quotes
+                          .map(
+                            (q) => Card(
+                              color: Colors.white,
+                              margin: const EdgeInsets.only(bottom: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          q.technicianName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                        Text(
+                                          'LKR ${q.total.toStringAsFixed(0)}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 16,
+                                            color: Color(0xFF0066FF),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '★ ${q.rating} • ${q.kycBadge} • ETA: ${q.etaText}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.black54,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      q.notes,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          42,
+                                        ),
+                                      ),
+                                      onPressed: () => notifier.acceptQuote(q),
+                                      child: const Text('Accept Quote'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+              loading: () => const Card(
                 color: Colors.white,
                 child: Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Your request is posted. Worker quotes will appear here.',
-                  ),
+                  child: Center(child: CircularProgressIndicator()),
                 ),
-              )
-            else
-              ...job.quotes.map(
-                (q) => Card(
-                  color: Colors.white,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              q.technicianName,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                            Text(
-                              'LKR ${q.total.toStringAsFixed(0)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                color: Color(0xFF0066FF),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '★ ${q.rating} • ${q.kycBadge} • ETA: ${q.etaText}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.black54,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(q.notes, style: const TextStyle(fontSize: 13)),
-                        const SizedBox(height: 10),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            minimumSize: const Size(double.infinity, 42),
-                          ),
-                          onPressed: () => notifier.acceptQuote(q),
-                          child: const Text('Accept Quote'),
-                        ),
-                      ],
-                    ),
+              ),
+              error: (error, _) => Card(
+                color: Colors.white,
+                child: ListTile(
+                  title: const Text('Could not load quotes'),
+                  subtitle: Text(_quotesLoadError(error)),
+                  trailing: IconButton(
+                    tooltip: 'Retry',
+                    onPressed: () =>
+                        ref.invalidate(requestQuotesProvider(job.id)),
+                    icon: const Icon(Icons.refresh_rounded),
                   ),
                 ),
               ),
+            ),
           ],
         );
 

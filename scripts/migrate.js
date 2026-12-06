@@ -42,6 +42,7 @@ async function migrate() {
       ['reference_links', 'JSON NULL AFTER qualifications'],
       ['kyc_submitted_at', 'DATETIME NULL AFTER verification_status'],
       ['kyc_rejection_reason', 'VARCHAR(500) NULL AFTER kyc_submitted_at'],
+      ['service_radius', 'INT NOT NULL DEFAULT 15 AFTER longitude'],
     ];
     for (const [columnName, definition] of profileColumns) {
       const [columns] = await connection.execute(

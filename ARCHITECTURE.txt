@@ -45,7 +45,9 @@ DATA AND FILES
      database/init/01_schema.sql. Core entities include users and profiles,
      service categories, requests, quotes, jobs and status history, reviews,
      stored-file metadata, and notifications.
-   - scripts/migrate.js is exposed through the npm migrate script.
+   - scripts/migrate.js is exposed through the npm migrate script and adds
+     missing legacy columns such as technician_profiles.service_radius; run it
+     against the deployed database after deploying schema-dependent changes.
    - File operations are abstracted behind StorageService and a provider
      interface. Local disk storage is the default; S3-compatible storage can
      be selected with STORAGE_PROVIDER. Upload metadata is recorded in

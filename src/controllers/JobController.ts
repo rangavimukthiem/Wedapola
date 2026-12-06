@@ -64,6 +64,26 @@ export class JobController {
         }
     }
 
+    async getQuotes(req: AuthRequest, res: Response): Promise<void> {
+        const requestId = parseInt(req.params.id as string, 10);
+        if (!Number.isInteger(requestId) || requestId < 1) {
+            res.status(400).json({ error: 'A valid request ID is required' });
+            return;
+        }
+
+        try {
+            const quotes = await jobService.getQuotes(req.user!.userId, requestId);
+            res.status(200).json(quotes);
+        } catch (error: any) {
+            if (error.message === 'Request not found') {
+                res.status(404).json({ error: 'Request not found' });
+                return;
+            }
+            console.error('Failed to fetch request quotes:', error);
+            res.status(500).json({ error: 'Failed to fetch quotes' });
+        }
+    }
+
     async submitQuote(req: AuthRequest, res: Response): Promise<void> {
         try {
             const technicianId = req.user!.userId;

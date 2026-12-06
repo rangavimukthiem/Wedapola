@@ -30,7 +30,6 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   bool _loadingNearbyJobs = true;
   String? _nearbyJobsError;
   int _selectedTabIndex = 0;
-  int? _submittingQuoteId;
 
   @override
   void initState() {
@@ -364,10 +363,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                     ? Colors.green
                                     : null,
                               ),
-                              onPressed:
-                                  !kycApproved ||
-                                      lead.quoteSubmitted ||
-                                      _submittingQuoteId == lead.requestId
+                              onPressed: !kycApproved || lead.quoteSubmitted
                                   ? null
                                   : () => _openQuoteDialog(context, lead),
                               child: Text(
@@ -375,8 +371,6 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                     ? 'Complete KYC to request quote'
                                     : lead.quoteSubmitted
                                     ? '✓ Quote Sent'
-                                    : _submittingQuoteId == lead.requestId
-                                    ? 'Sending quote...'
                                     : 'Request Quote',
                               ),
                             ),
@@ -478,132 +472,159 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   }
 
   Future<void> _openQuoteDialog(BuildContext context, OpenJobLead lead) async {
-    final priceCtrl = TextEditingController(text: '2500');
-    final materialCtrl = TextEditingController(text: '0');
-    final etaCtrl = TextEditingController(text: '30 mins');
-    final noteCtrl = TextEditingController();
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (_) => _QuoteDialog(lead: lead),
+    );
+    if (!mounted || sent != true) return;
 
+    ref.read(workerLeadsProvider.notifier).markQuoteSubmitted(lead.requestId);
+    ScaffoldMessenger.of(
+      this.context,
+    ).showSnackBar(const SnackBar(content: Text('Quote sent successfully.')));
+  }
+}
+
+class _QuoteDialog extends ConsumerStatefulWidget {
+  const _QuoteDialog({required this.lead});
+
+  final OpenJobLead lead;
+
+  @override
+  ConsumerState<_QuoteDialog> createState() => _QuoteDialogState();
+}
+
+class _QuoteDialogState extends ConsumerState<_QuoteDialog> {
+  final _priceCtrl = TextEditingController(text: '2500');
+  final _materialCtrl = TextEditingController(text: '0');
+  final _etaCtrl = TextEditingController(text: '30 mins');
+  final _noteCtrl = TextEditingController();
+  bool _submitting = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _priceCtrl.dispose();
+    _materialCtrl.dispose();
+    _etaCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final laborCost = double.tryParse(_priceCtrl.text.trim());
+    final materialCost = double.tryParse(_materialCtrl.text.trim());
+    if (laborCost == null ||
+        !laborCost.isFinite ||
+        laborCost <= 0 ||
+        materialCost == null ||
+        !materialCost.isFinite ||
+        materialCost < 0 ||
+        _etaCtrl.text.trim().isEmpty) {
+      setState(() {
+        _errorMessage = 'Enter a valid labor price, materials price, and ETA.';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorMessage = null;
+    });
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Request quote for #${lead.requestId}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: priceCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Labor estimate (LKR)',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: materialCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Materials estimate (LKR)',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: etaCtrl,
-                  decoration: const InputDecoration(labelText: 'Arrival ETA'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Message (optional)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(minimumSize: const Size(100, 40)),
-              onPressed: () async {
-                final laborCost = double.tryParse(priceCtrl.text.trim());
-                final materialCost = double.tryParse(materialCtrl.text.trim());
-                if (laborCost == null ||
-                    !laborCost.isFinite ||
-                    laborCost <= 0 ||
-                    materialCost == null ||
-                    !materialCost.isFinite ||
-                    materialCost < 0 ||
-                    etaCtrl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Enter a valid labor price, materials price, and ETA.',
-                      ),
-                    ),
-                  );
-                  return;
-                }
+      final details = [
+        'Arrival ETA: ${_etaCtrl.text.trim()}',
+        if (_noteCtrl.text.trim().isNotEmpty) _noteCtrl.text.trim(),
+      ].join('\n');
+      await ref
+          .read(workerLeadsProvider.notifier)
+          .submitQuote(
+            requestId: widget.lead.requestId,
+            laborCost: laborCost,
+            materialCost: materialCost,
+            description: details,
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _errorMessage =
+              error is DioException &&
+                  error.response?.data is Map &&
+                  error.response?.data['error'] is String
+              ? error.response!.data['error'] as String
+              : 'Could not send quote: $error';
+        });
+      }
+    }
+  }
 
-                setState(() => _submittingQuoteId = lead.requestId);
-                try {
-                  final details = [
-                    'Arrival ETA: ${etaCtrl.text.trim()}',
-                    if (noteCtrl.text.trim().isNotEmpty) noteCtrl.text.trim(),
-                  ].join('\n');
-                  await ref
-                      .read(workerLeadsProvider.notifier)
-                      .submitQuote(
-                        requestId: lead.requestId,
-                        laborCost: laborCost,
-                        materialCost: materialCost,
-                        description: details,
-                      );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Quote sent successfully.')),
-                    );
-                  }
-                } catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          error is DioException &&
-                                  error.response?.data is Map &&
-                                  error.response?.data['error'] is String
-                              ? error.response!.data['error'] as String
-                              : 'Could not send quote: $error',
-                        ),
-                      ),
-                    );
-                  }
-                } finally {
-                  if (mounted) {
-                    setState(() => _submittingQuoteId = null);
-                  }
-                }
-              },
-              child: const Text('Send Quote'),
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Request quote for #${widget.lead.requestId}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _priceCtrl,
+              enabled: !_submitting,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Labor estimate (LKR)',
+              ),
             ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _materialCtrl,
+              enabled: !_submitting,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Materials estimate (LKR)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _etaCtrl,
+              enabled: !_submitting,
+              decoration: const InputDecoration(labelText: 'Arrival ETA'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _noteCtrl,
+              enabled: !_submitting,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Message (optional)',
+              ),
+            ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorMessage!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
           ],
         ),
-      );
-    } finally {
-      priceCtrl.dispose();
-      materialCtrl.dispose();
-      etaCtrl.dispose();
-      noteCtrl.dispose();
-    }
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(minimumSize: const Size(100, 40)),
+          onPressed: _submitting ? null : _submit,
+          child: Text(_submitting ? 'Sending...' : 'Send Quote'),
+        ),
+      ],
+    );
   }
 }
