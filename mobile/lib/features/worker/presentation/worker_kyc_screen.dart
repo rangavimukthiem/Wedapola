@@ -247,7 +247,16 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   Widget build(BuildContext context) {
     final bottomNavigationInset = MediaQuery.of(context).viewPadding.bottom;
     return Scaffold(
-      appBar: AppBar(title: const Text('Worker profile and KYC')),
+      appBar: AppBar(
+        title: const Text('Worker profile and KYC'),
+        actions: [
+          IconButton(
+            tooltip: 'Return home',
+            onPressed: _saving ? null : () => context.go('/'),
+            icon: const Icon(Icons.home_rounded),
+          ),
+        ],
+      ),
       body: SafeArea(
         bottom: false,
         child: ListView(
