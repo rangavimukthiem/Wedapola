@@ -181,8 +181,15 @@ class WorkerJobRecord {
   final String description;
   final String locationLabel;
   final String customerName;
+  final String customerPhone;
+  final double latitude;
+  final double longitude;
+  final bool equipmentProvided;
+  final bool nearHazard;
   final double agreedTotal;
   final DateTime? createdAt;
+  final DateTime? startedAt;
+  final bool afterPhotoUploaded;
 
   const WorkerJobRecord({
     required this.id,
@@ -192,12 +199,51 @@ class WorkerJobRecord {
     required this.description,
     required this.locationLabel,
     required this.customerName,
+    required this.customerPhone,
+    required this.latitude,
+    required this.longitude,
+    required this.equipmentProvided,
+    required this.nearHazard,
     required this.agreedTotal,
     required this.createdAt,
+    required this.startedAt,
+    required this.afterPhotoUploaded,
   });
 
   bool get isCompleted =>
       const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
+  bool get isCancelledOrDisputed =>
+      const {'CANCELLED', 'DISPUTED'}.contains(status);
+
+  JobStatus get jobStatus => switch (status) {
+    'TECHNICIAN_ON_THE_WAY' => JobStatus.onTheWay,
+    'ARRIVED' => JobStatus.arrived,
+    'IN_PROGRESS' => JobStatus.inProgress,
+    'COMPLETED' || 'CUSTOMER_CONFIRMED' => JobStatus.completed,
+    'REVIEWED' => JobStatus.reviewed,
+    _ => JobStatus.accepted,
+  };
+
+  ActiveJob toActiveJob() => ActiveJob(
+    id: id,
+    categoryName: categoryName,
+    description: description,
+    status: jobStatus,
+    equipmentProvided: equipmentProvided,
+    nearHazard: nearHazard,
+    startPin: '',
+    clientName: customerName,
+    clientPhone: customerPhone,
+    locationLabel: locationLabel,
+    latitude: latitude,
+    longitude: longitude,
+    baseQuoteTotal: agreedTotal,
+    afterPhotoUploaded: afterPhotoUploaded,
+    startedAt: startedAt,
+  );
+
+  static bool _jsonBool(dynamic value) =>
+      value == true || value == 1 || value?.toString() == '1';
 
   factory WorkerJobRecord.fromJson(Map<String, dynamic> json) =>
       WorkerJobRecord(
@@ -208,8 +254,15 @@ class WorkerJobRecord {
         description: json['description']?.toString() ?? '',
         locationLabel: json['location_label']?.toString() ?? '',
         customerName: json['customer_name']?.toString() ?? 'Customer',
+        customerPhone: json['customer_phone']?.toString() ?? '',
+        latitude: double.tryParse('${json['latitude'] ?? 0}') ?? 0,
+        longitude: double.tryParse('${json['longitude'] ?? 0}') ?? 0,
+        equipmentProvided: _jsonBool(json['equipment_provided']),
+        nearHazard: _jsonBool(json['near_hazard']),
         agreedTotal: double.tryParse('${json['agreed_total'] ?? 0}') ?? 0,
         createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+        startedAt: DateTime.tryParse(json['started_time']?.toString() ?? ''),
+        afterPhotoUploaded: _jsonBool(json['after_photo_uploaded']),
       );
 }
 

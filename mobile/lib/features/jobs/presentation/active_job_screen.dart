@@ -22,6 +22,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   final _pinCtrl = TextEditingController();
   int _selectedStars = 5;
   int? _acceptingQuoteId;
+  bool _updatingJob = false;
   final Set<String> _selectedTags = {'⏱️ On Time • වේලාවට පැමිණියා'};
   Timer? _quoteRefreshTimer;
 
@@ -39,12 +40,15 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     _quoteRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (!mounted) return;
       final job = ref.read(activeJobProvider);
-      if (job == null ||
-          job.status != JobStatus.openForQuotes ||
-          ref.read(appModeProvider).role != AppRole.client) {
-        return;
+      if (job == null) return;
+      if (job.status == JobStatus.openForQuotes &&
+          ref.read(appModeProvider).role == AppRole.client) {
+        ref.invalidate(requestQuotesProvider(job.id));
+      } else if (job.status.index >= JobStatus.accepted.index &&
+          job.status != JobStatus.completed &&
+          job.status != JobStatus.reviewed) {
+        ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
       }
-      ref.invalidate(requestQuotesProvider(job.id));
     });
   }
 
@@ -87,6 +91,51 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       }
     } finally {
       if (mounted) setState(() => _acceptingQuoteId = null);
+    }
+  }
+
+  Future<void> _runJobAction(Future<void> Function() action) async {
+    if (_updatingJob) return;
+    setState(() => _updatingJob = true);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        final responseData = error is DioException ? error.response?.data : null;
+        final message = responseData is Map && responseData['error'] is String
+            ? responseData['error'] as String
+            : error.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update job: $message')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingJob = false);
+    }
+  }
+
+  Future<void> _verifyStartPin(ActiveJobNotifier notifier) async {
+    if (_updatingJob) return;
+    setState(() => _updatingJob = true);
+    try {
+      final valid = await notifier.verifyPinAndStart(_pinCtrl.text);
+      if (!valid && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('That PIN did not match. Ask the client to check it.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        final responseData = error is DioException ? error.response?.data : null;
+        final message = responseData is Map && responseData['error'] is String
+            ? responseData['error'] as String
+            : error.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start job: $message')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingJob = false);
     }
   }
 
@@ -177,7 +226,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _buildStatusHeader(job),
+          _buildStatusHeader(job, isWorker),
           const SizedBox(height: 14),
           _buildDetailsCard(job, isWorker),
           const SizedBox(height: 14),
@@ -187,7 +236,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     );
   }
 
-  Widget _buildStatusHeader(ActiveJob job) {
+  Widget _buildStatusHeader(ActiveJob job, bool isWorker) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -227,7 +276,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
               borderRadius: BorderRadius.circular(20),
             ),
             child: const Text(
-              'Offline Cached',
+              isWorker ? 'Live job' : 'Live updates',
               style: TextStyle(color: Colors.white, fontSize: 11),
             ),
           ),
@@ -544,13 +593,17 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
               children: [
                 if (job.status == JobStatus.accepted)
                   ElevatedButton.icon(
-                    onPressed: () => notifier.markOnTheWay(),
+                    onPressed: _updatingJob
+                        ? null
+                        : () => _runJobAction(notifier.markOnTheWay),
                     icon: const Icon(Icons.directions_run_rounded),
                     label: const Text('Tap "On My Way"'),
                   ),
                 if (job.status == JobStatus.onTheWay)
                   ElevatedButton.icon(
-                    onPressed: () => notifier.markArrived(),
+                    onPressed: _updatingJob
+                        ? null
+                        : () => _runJobAction(notifier.markArrived),
                     icon: const Icon(Icons.place_rounded),
                     label: const Text('Tap "Arrived at Site"'),
                   ),
@@ -570,21 +623,8 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                   ),
                   const SizedBox(height: 8),
                   ElevatedButton(
-                    onPressed: () async {
-                      final ok = await notifier.verifyPinAndStart(
-                        _pinCtrl.text,
-                      );
-                      if (!ok && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Invalid PIN. Ask client for 4-digit PIN (${job.startPin})',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    child: const Text('Verify PIN & Start Official Timer'),
+                    onPressed: _updatingJob ? null : () => _verifyStartPin(notifier),
+                    child: Text(_updatingJob ? 'Checking PIN...' : 'Verify PIN & Start Work'),
                   ),
                 ],
               ],
@@ -677,10 +717,12 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                   ),
                   const SizedBox(height: 10),
                   ElevatedButton.icon(
-                    onPressed: () => notifier.markAfterPhotoAndComplete(),
-                    icon: const Icon(Icons.camera_alt_rounded),
+                    onPressed: _updatingJob
+                        ? null
+                        : () => _runJobAction(notifier.markAfterPhotoAndComplete),
+                    icon: const Icon(Icons.task_alt_rounded),
                     label: const Text(
-                      'Upload After-Work Photo & Mark Completed',
+                      'Mark work completed',
                     ),
                   ),
                 ],

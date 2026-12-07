@@ -453,8 +453,11 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
         ),
       ),
       data: (jobs) {
-        final activeJobs = jobs.where((job) => !job.isCompleted).toList();
+        final activeJobs = jobs
+            .where((job) => !job.isCompleted && !job.isCancelledOrDisputed)
+            .toList();
         final completedJobs = jobs.where((job) => job.isCompleted).toList();
+        final closedJobs = jobs.where((job) => job.isCancelledOrDisputed).toList();
         return RefreshIndicator(
           onRefresh: () async => ref.invalidate(workerJobsProvider),
           child: ListView(
@@ -490,6 +493,13 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                 )
               else
                 ...completedJobs.map((job) => _workerJobCard(job, active: false)),
+              if (closedJobs.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Text('Cancelled or disputed',
+                    style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 8),
+                ...closedJobs.map((job) => _workerJobCard(job, active: false)),
+              ],
             ],
           ),
         );
@@ -519,6 +529,12 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         trailing: Text('LKR ${job.agreedTotal.toStringAsFixed(0)}'),
+        onTap: !job.isCancelledOrDisputed
+            ? () {
+                ref.read(activeJobProvider.notifier).loadWorkerJob(job);
+                context.push('/active-job');
+              }
+            : null,
       ),
     );
   }

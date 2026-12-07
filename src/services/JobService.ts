@@ -284,8 +284,12 @@ export class JobService {
                 `SELECT j.id, j.request_id, j.technician_id, j.customer_id, j.status,
                         j.created_at, j.updated_at, j.started_time, j.completed_time,
                         sr.description, sr.location_label, sr.start_date, sr.end_date,
-                        sr.urgency, sc.name_en AS category_name_en,
-                        cp.name AS customer_name, q.total AS agreed_total
+                        sr.urgency, sr.latitude, sr.longitude,
+                        sr.equipment_provided, sr.near_hazard,
+                        sc.name_en AS category_name_en,
+                        cp.name AS customer_name, cp.phone AS customer_phone,
+                        q.total AS agreed_total,
+                        (j.after_photo_key IS NOT NULL) AS after_photo_uploaded
                  FROM jobs j
                  JOIN customer_profiles cp ON j.customer_id = cp.id
                  JOIN quotes q ON j.quote_id = q.id
@@ -317,17 +321,46 @@ export class JobService {
         } else if (role === 'CUSTOMER') {
             const custId = await this.getCustomerProfileId(userId);
             if (job.customer_id !== custId) throw new Error('Unauthorized');
+        } else {
+            throw new Error('Unauthorized');
+        }
+
+        const allowedNextStatuses: Record<string, Record<string, string[]>> = {
+            TECHNICIAN: {
+                ACCEPTED: ['TECHNICIAN_ON_THE_WAY'],
+                TECHNICIAN_ON_THE_WAY: ['ARRIVED'],
+                ARRIVED: ['IN_PROGRESS'],
+                IN_PROGRESS: ['COMPLETED']
+            },
+            CUSTOMER: {
+                COMPLETED: ['CUSTOMER_CONFIRMED']
+            }
+        };
+        if (!allowedNextStatuses[role]?.[job.status]?.includes(status)) {
+            throw new Error(`Cannot move a ${job.status} job to ${status}`);
         }
 
         if (status === 'IN_PROGRESS') {
-            if (job.start_pin && options.startPin !== job.start_pin) {
+            if (!/^\d{4}$/.test(options.startPin || '') || options.startPin !== job.start_pin) {
                 throw new Error('Invalid start PIN provided by customer');
             }
-            await pool.execute('UPDATE jobs SET status = ?, started_time = CURRENT_TIMESTAMP WHERE id = ?', [status, jobId]);
+            const [result]: any = await pool.execute(
+                'UPDATE jobs SET status = ?, started_time = CURRENT_TIMESTAMP WHERE id = ? AND status = ?',
+                [status, jobId, job.status]
+            );
+            if (result.affectedRows !== 1) throw new Error('Job status changed. Refresh and try again.');
         } else if (status === 'COMPLETED') {
-            await pool.execute('UPDATE jobs SET status = ?, completed_time = CURRENT_TIMESTAMP WHERE id = ?', [status, jobId]);
+            const [result]: any = await pool.execute(
+                'UPDATE jobs SET status = ?, completed_time = CURRENT_TIMESTAMP WHERE id = ? AND status = ?',
+                [status, jobId, job.status]
+            );
+            if (result.affectedRows !== 1) throw new Error('Job status changed. Refresh and try again.');
         } else {
-            await pool.execute('UPDATE jobs SET status = ? WHERE id = ?', [status, jobId]);
+            const [result]: any = await pool.execute(
+                'UPDATE jobs SET status = ? WHERE id = ? AND status = ?',
+                [status, jobId, job.status]
+            );
+            if (result.affectedRows !== 1) throw new Error('Job status changed. Refresh and try again.');
         }
 
         await pool.execute('UPDATE service_requests SET status = ? WHERE id = ?', [status, job.request_id]);
