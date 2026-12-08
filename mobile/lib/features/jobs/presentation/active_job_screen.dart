@@ -275,9 +275,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
               color: Colors.white24,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Text(
+            child: Text(
               isWorker ? 'Live job' : 'Live updates',
-              style: TextStyle(color: Colors.white, fontSize: 11),
+              style: const TextStyle(color: Colors.white, fontSize: 11),
             ),
           ),
         ],

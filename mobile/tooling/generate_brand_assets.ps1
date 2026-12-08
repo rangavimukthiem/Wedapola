@@ -1,9 +1,10 @@
 Add-Type -AssemblyName System.Drawing
 
 $mobileRoot = Split-Path -Parent $PSScriptRoot
-$blue = [System.Drawing.Color]::FromArgb(255, 0, 102, 255)
-$white = [System.Drawing.Color]::White
-$gold = [System.Drawing.Color]::FromArgb(255, 245, 210, 122)
+$navy = [System.Drawing.Color]::FromArgb(255, 18, 59, 96)
+$brandSourcePath = Join-Path (Split-Path -Parent $mobileRoot) 'wedapola icon new.jpg'
+$brandSource = [System.Drawing.Bitmap]::FromFile($brandSourcePath)
+$brandCrop = [System.Drawing.Rectangle]::new(132, 132, 760, 760)
 
 function New-Canvas([int]$size, [bool]$transparent) {
     $format = if ($transparent) { [System.Drawing.Imaging.PixelFormat]::Format32bppArgb } else { [System.Drawing.Imaging.PixelFormat]::Format24bppRgb }
@@ -12,38 +13,35 @@ function New-Canvas([int]$size, [bool]$transparent) {
     $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $graphics.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-    $graphics.Clear($(if ($transparent) { [System.Drawing.Color]::Transparent } else { $blue }))
+    $graphics.Clear($(if ($transparent) { [System.Drawing.Color]::Transparent } else { $navy }))
     return @($bitmap, $graphics)
 }
 
-function Draw-Mark($graphics, [single]$centerX, [single]$centerY, [single]$unit) {
-    $ringPen = [System.Drawing.Pen]::new($white, [single]($unit * 0.052))
-    $ringPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $ringPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $diameter = [single]($unit * 0.40)
-    $offset = [single]($unit * 0.12)
-    $graphics.DrawEllipse($ringPen, [single]($centerX - $offset - $diameter / 2), [single]($centerY - $diameter / 2), $diameter, $diameter)
-    $graphics.DrawEllipse($ringPen, [single]($centerX + $offset - $diameter / 2), [single]($centerY - $diameter / 2), $diameter, $diameter)
-    $ringPen.Dispose()
-
-    $diamondHalf = [single]($unit * 0.075)
-    $diamondY = [single]($centerY - $unit * 0.30)
-    $diamond = [System.Drawing.PointF[]]@(
-        [System.Drawing.PointF]::new($centerX, [single]($diamondY - $diamondHalf)),
-        [System.Drawing.PointF]::new([single]($centerX + $diamondHalf), $diamondY),
-        [System.Drawing.PointF]::new($centerX, [single]($diamondY + $diamondHalf)),
-        [System.Drawing.PointF]::new([single]($centerX - $diamondHalf), $diamondY)
-    )
-    $gemBrush = [System.Drawing.SolidBrush]::new($gold)
-    $graphics.FillPolygon($gemBrush, $diamond)
-    $gemBrush.Dispose()
+function Draw-SourceIcon($graphics, [single]$x, [single]$y, [single]$size) {
+    $iconPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $radius = [single]($size * 0.19)
+    $diameter = [single]($radius * 2)
+    $iconPath.AddArc($x, $y, $diameter, $diameter, 180, 90)
+    $iconPath.AddArc([single]($x + $size - $diameter), $y, $diameter, $diameter, 270, 90)
+    $iconPath.AddArc([single]($x + $size - $diameter), [single]($y + $size - $diameter), $diameter, $diameter, 0, 90)
+    $iconPath.AddArc($x, [single]($y + $size - $diameter), $diameter, $diameter, 90, 90)
+    $iconPath.CloseFigure()
+    $graphics.SetClip($iconPath)
+    $destination = [System.Drawing.RectangleF]::new($x, $y, $size, $size)
+    $graphics.DrawImage($brandSource, $destination, $brandCrop, [System.Drawing.GraphicsUnit]::Pixel)
+    $graphics.ResetClip()
+    $iconPath.Dispose()
 }
 
 function Save-BrandIcon([string]$path, [int]$size, [bool]$maskable = $false, [bool]$transparent = $false) {
     $canvas, $graphics = New-Canvas $size $transparent
-    $scale = if ($maskable) { 0.78 } else { 0.92 }
-    Draw-Mark $graphics ($size / 2) ($size / 2) ([single]($size * $scale))
-    $canvas.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $scale = if ($maskable) { 0.82 } else { 1.0 }
+    $iconSize = [single]($size * $scale)
+    Draw-SourceIcon $graphics ([single](($size - $iconSize) / 2)) ([single](($size - $iconSize) / 2)) $iconSize
+    $stream = [System.IO.MemoryStream]::new()
+    $canvas.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+    [System.IO.File]::WriteAllBytes($path, $stream.ToArray())
+    $stream.Dispose()
     $graphics.Dispose()
     $canvas.Dispose()
 }
@@ -53,19 +51,13 @@ function Save-SplashImage([string]$path, [int]$width, [int]$height) {
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $graphics.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-    $graphics.Clear($blue)
-    $unit = [single]($width * 0.70)
-    Draw-Mark $graphics ($width / 2) ([single]($height * 0.38)) $unit
-    $font = [System.Drawing.Font]::new('Segoe UI', [single]($width * 0.095), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-    $format = [System.Drawing.StringFormat]::new()
-    $format.Alignment = [System.Drawing.StringAlignment]::Center
-    $format.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $textBrush = [System.Drawing.SolidBrush]::new($white)
-    $graphics.DrawString('WEDAPOLA', $font, $textBrush, [System.Drawing.RectangleF]::new(0, [single]($height * 0.68), $width, [single]($height * 0.18)), $format)
-    $textBrush.Dispose()
-    $format.Dispose()
-    $font.Dispose()
-    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Clear($navy)
+    $iconSize = [single]([Math]::Min($width, $height))
+    Draw-SourceIcon $graphics ([single](($width - $iconSize) / 2)) ([single](($height - $iconSize) / 2)) $iconSize
+    $stream = [System.IO.MemoryStream]::new()
+    $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+    [System.IO.File]::WriteAllBytes($path, $stream.ToArray())
+    $stream.Dispose()
     $graphics.Dispose()
     $bitmap.Dispose()
 }
@@ -74,7 +66,7 @@ function Save-Ico([string]$path) {
     $entries = @()
     foreach ($size in @(16, 32, 48, 64, 128, 256)) {
         $bitmap, $graphics = New-Canvas $size $false
-        Draw-Mark $graphics ($size / 2) ($size / 2) ([single]($size * 0.92))
+        Draw-SourceIcon $graphics 0 0 $size
         $stream = [System.IO.MemoryStream]::new()
         $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
         $entries += ,@($size, $stream.ToArray())
@@ -151,8 +143,14 @@ Save-BrandIcon (Join-Path $webIcons 'Icon-512.png') 512
 Save-BrandIcon (Join-Path $webIcons 'Icon-maskable-192.png') 192 $true
 Save-BrandIcon (Join-Path $webIcons 'Icon-maskable-512.png') 512 $true
 
+# In-app mark used alongside the Wedapola name on the welcome screen.
+$assetsDir = Join-Path $mobileRoot 'assets'
+New-Item -ItemType Directory -Path $assetsDir -Force | Out-Null
+Save-BrandIcon (Join-Path $assetsDir 'brand_mark.png') 192 $false $true
+
 # Native splash images are independent from launcher icons.
 $iosSplash = Join-Path $mobileRoot 'ios/Runner/Assets.xcassets/LaunchImage.imageset'
 Save-SplashImage (Join-Path $iosSplash 'LaunchImage.png') 180 185
 Save-SplashImage (Join-Path $iosSplash 'LaunchImage@2x.png') 360 370
 Save-SplashImage (Join-Path $iosSplash 'LaunchImage@3x.png') 540 555
+$brandSource.Dispose()

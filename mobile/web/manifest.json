@@ -3,9 +3,9 @@
     "short_name": "Wedapola",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0066FF",
-    "theme_color": "#0066FF",
-    "description": "Plan your wedding with Wedapola.",
+    "background_color": "#123B60",
+    "theme_color": "#123B60",
+    "description": "Find local service providers, request quotes, and manage jobs with Wedapola.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

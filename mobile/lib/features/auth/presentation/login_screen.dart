@@ -9,13 +9,13 @@ class LoginScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authStateProvider);
     if (auth is AuthInitial) {
-      return const Scaffold(
+      return Scaffold(
         body: DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF0D5146), Color(0xFF16806A), Color(0xFFF2A541)],
+              colors: [Color(0xFF123B60), Color(0xFF1C5684), Color(0xFFEBA725)],
               stops: [0, .68, 1],
             ),
           ),
@@ -23,7 +23,7 @@ class LoginScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.handyman_rounded, size: 58, color: Colors.white),
+                Image.asset('assets/brand_mark.png', width: 76, height: 76),
                 SizedBox(height: 12),
                 Text(
                   'Wedapola',
@@ -54,7 +54,7 @@ class LoginScreen extends ConsumerWidget {
       body: Container(
         decoration: const BoxDecoration(gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xFF0D5146), Color(0xFF16806A), Color(0xFFF2A541)],
+          colors: [Color(0xFF123B60), Color(0xFF1C5684), Color(0xFFEBA725)],
           stops: [0, .68, 1],
         )),
         child: SafeArea(child: LayoutBuilder(builder: (context, constraints) => SingleChildScrollView(
@@ -62,7 +62,7 @@ class LoginScreen extends ConsumerWidget {
           child: ConstrainedBox(constraints: BoxConstraints(minHeight: constraints.maxHeight - 48), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(children: [Container(width: 46, height: 46, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.handyman_rounded, color: Colors.white, size: 28)), const SizedBox(width: 12), const Text('Wedapola', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold))]),
+              Row(children: [Container(width: 46, height: 46, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(14)), padding: const EdgeInsets.all(5), child: Image.asset('assets/brand_mark.png')), const SizedBox(width: 12), const Text('Wedapola', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold))]),
               Padding(padding: const EdgeInsets.symmetric(vertical: 40), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(30)), child: const Text('YOUR NEIGHBOURHOOD, SORTED', style: TextStyle(color: Colors.white, letterSpacing: 1.2, fontSize: 10, fontWeight: FontWeight.bold))),
                 const SizedBox(height: 20),
