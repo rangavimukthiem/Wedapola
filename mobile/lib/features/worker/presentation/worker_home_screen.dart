@@ -42,14 +42,13 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
         ref.read(pushNotificationServiceProvider).initializeForWorker();
         _refreshKycStatus();
         _refreshNearbyJobs();
-        _workerJobsRefreshTimer = Timer.periodic(
-          const Duration(seconds: 20),
-          (_) {
-            if (mounted && _selectedTabIndex == 1) {
-              ref.invalidate(workerJobsProvider);
-            }
-          },
-        );
+        _workerJobsRefreshTimer = Timer.periodic(const Duration(seconds: 20), (
+          _,
+        ) {
+          if (mounted && _selectedTabIndex == 1) {
+            ref.invalidate(workerJobsProvider);
+          }
+        });
       }
     });
   }
@@ -142,7 +141,6 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   Widget build(BuildContext context) {
     final mode = ref.watch(appModeProvider);
     final leads = ref.watch(workerLeadsProvider);
-    final activeJob = ref.watch(activeJobProvider);
     final kycApproved = const {
       'BASIC_VERIFIED',
       'TRUSTED',
@@ -159,7 +157,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
             ),
             Text(
-              'Job Radar & Active Jobs',
+              'Find jobs and track your work',
               style: TextStyle(fontSize: 11, color: Color(0xFF687A75)),
             ),
           ],
@@ -183,11 +181,16 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     child: Column(
                       children: [
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
                           title: const Text(
                             'Available for Jobs',
                             style: TextStyle(fontWeight: FontWeight.bold),
@@ -246,44 +249,25 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                     ),
                   ),
                 ),
-                if (activeJob != null) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.work_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      title: Text(
-                        'Active Job #${activeJob.id} • ${activeJob.status.label}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(
-                        '${activeJob.categoryName} • ${activeJob.locationLabel}',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => context.push('/active-job'),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                const Text(
-                  'Nearby Job Radar',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _loadingNearbyJobs ? null : _refreshNearbyJobs,
-                    icon: const Icon(Icons.my_location_rounded, size: 18),
-                    label: const Text('Refresh nearby jobs'),
-                  ),
-                ),
                 const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Nearby Job Radar',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Refresh nearby jobs',
+                      onPressed: _loadingNearbyJobs ? null : _refreshNearbyJobs,
+                      icon: const Icon(Icons.my_location_rounded),
+                    ),
+                  ],
+                ),
                 if (_loadingNearbyJobs)
                   const Center(child: CircularProgressIndicator())
                 else if (_nearbyJobsError != null)
@@ -406,7 +390,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
               ],
             )
           : _selectedTabIndex == 1
-          ? _buildWorkerActiveJobTab()
+          ? _buildWorkerActiveJobTab(ref.watch(activeJobProvider))
           : const AccountTab(),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTabIndex,
@@ -435,7 +419,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     );
   }
 
-  Widget _buildWorkerActiveJobTab() {
+  Widget _buildWorkerActiveJobTab(ActiveJob? activeJob) {
     final jobsAsync = ref.watch(workerJobsProvider);
     return jobsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -457,49 +441,104 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
             .where((job) => !job.isCompleted && !job.isCancelledOrDisputed)
             .toList();
         final completedJobs = jobs.where((job) => job.isCompleted).toList();
-        final closedJobs = jobs.where((job) => job.isCancelledOrDisputed).toList();
-        return RefreshIndicator(
-          onRefresh: () async => ref.invalidate(workerJobsProvider),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
+        final closedJobs = jobs
+            .where((job) => job.isCancelledOrDisputed)
+            .toList();
+        final currentActiveJob =
+            activeJob != null && activeJobs.any((job) => job.id == activeJob.id)
+            ? activeJob
+            : null;
+        final otherActiveJobs = activeJobs
+            .where((job) => job.id != currentActiveJob?.id)
+            .toList();
+
+        return DefaultTabController(
+          length: 2,
+          child: Column(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Active jobs (${activeJobs.length})',
-                      style: Theme.of(context).textTheme.titleLarge),
-                  IconButton(
-                    tooltip: 'Refresh jobs',
-                    onPressed: () => ref.invalidate(workerJobsProvider),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
+              Material(
+                color: Theme.of(context).colorScheme.surface,
+                child: TabBar(
+                  tabs: [
+                    Tab(text: 'Active Jobs (${activeJobs.length})'),
+                    Tab(text: 'Completed (${completedJobs.length})'),
+                  ],
+                ),
               ),
-              if (activeJobs.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Accepted jobs will appear here.'),
-                )
-              else
-                ...activeJobs.map((job) => _workerJobCard(job, active: true)),
-              const SizedBox(height: 24),
-              Text('Completed jobs history (${completedJobs.length})',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 8),
-              if (completedJobs.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Completed jobs will appear here.'),
-                )
-              else
-                ...completedJobs.map((job) => _workerJobCard(job, active: false)),
-              if (closedJobs.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Text('Cancelled or disputed',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                ...closedJobs.map((job) => _workerJobCard(job, active: false)),
-              ],
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _workerJobsList(
+                      children: [
+                        if (currentActiveJob != null)
+                          Card(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primaryContainer,
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: ListTile(
+                              leading: Icon(
+                                Icons.work_rounded,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                              title: Text(
+                                'Active Job #${currentActiveJob.id} • ${currentActiveJob.status.label}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${currentActiveJob.categoryName} • ${currentActiveJob.locationLabel}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () => context.push('/active-job'),
+                            ),
+                          ),
+                        if (activeJobs.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 20),
+                            child: Center(
+                              child: Text('Accepted jobs will appear here.'),
+                            ),
+                          )
+                        else
+                          ...otherActiveJobs.map(
+                            (job) => _workerJobCard(job, active: true),
+                          ),
+                      ],
+                    ),
+                    _workerJobsList(
+                      children: [
+                        if (completedJobs.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 20),
+                            child: Center(
+                              child: Text('Completed jobs will appear here.'),
+                            ),
+                          )
+                        else
+                          ...completedJobs.map(
+                            (job) => _workerJobCard(job, active: false),
+                          ),
+                        if (closedJobs.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.only(top: 20, bottom: 8),
+                            child: Text(
+                              'Cancelled or disputed',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          ...closedJobs.map(
+                            (job) => _workerJobCard(job, active: false),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -507,6 +546,26 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     );
   }
 
+  Widget _workerJobsList({required List<Widget> children}) => RefreshIndicator(
+    onRefresh: () async => ref.invalidate(workerJobsProvider),
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              tooltip: 'Refresh jobs',
+              onPressed: () => ref.invalidate(workerJobsProvider),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        ...children,
+      ],
+    ),
+  );
   Widget _workerJobCard(WorkerJobRecord job, {required bool active}) {
     final status = job.status.replaceAll('_', ' ').toLowerCase();
     final date = job.createdAt?.toLocal();
@@ -520,7 +579,9 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           backgroundColor: active
               ? Theme.of(context).colorScheme.primaryContainer
               : const Color(0xFFE8F5E9),
-          child: Icon(active ? Icons.work_outline_rounded : Icons.task_alt_rounded),
+          child: Icon(
+            active ? Icons.work_outline_rounded : Icons.task_alt_rounded,
+          ),
         ),
         title: Text('${job.categoryName} • Job #${job.id}'),
         subtitle: Text(
@@ -547,9 +608,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     if (!mounted || sent != true) return;
 
     ref.read(workerLeadsProvider.notifier).markQuoteSubmitted(lead.requestId);
-    ScaffoldMessenger.of(
-      this.context,
-    ).showSnackBar(
+    ScaffoldMessenger.of(this.context).showSnackBar(
       const SnackBar(content: Text('Quotation sent successfully.')),
     );
   }
