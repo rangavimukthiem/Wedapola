@@ -1,11 +1,12 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error.dart';
 import '../../../core/profile/user_profile_provider.dart';
 import '../../auth/providers/app_mode_provider.dart';
+import '../../home/providers/home_provider.dart';
 import '../data/kyc_upload_service.dart';
 
 class WorkerKycScreen extends ConsumerStatefulWidget {
@@ -28,31 +29,33 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   final Set<int> _selectedCategoryIds = {};
   final Set<String> _uploadedDocuments = {};
   final Map<String, XFile> _pendingDocuments = {};
-  List<Map<String, dynamic>> _categories = [];
-  String? _categoryError;
   double _radiusKm = 15;
-  bool _loadingCategories = true;
   bool _saving = false;
+  bool _prefilledProfile = false;
   String? _uploadingDocument;
   int _uploadAttempt = 0;
-
-  String _errorMessage(Object error) {
-    if (error is DioException) {
-      final responseData = error.response?.data;
-      if (responseData is Map && responseData['error'] is String) {
-        return responseData['error'] as String;
-      }
-      if (error.response == null) {
-        return 'Cannot reach the Wedapola API. Check your connection.';
-      }
-    }
-    return error.toString().replaceFirst('Exception: ', '');
-  }
 
   @override
   void initState() {
     super.initState();
-    _loadCategories();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prefillProfile());
+  }
+
+  Future<void> _prefillProfile() async {
+    if (_prefilledProfile) return;
+    _prefilledProfile = true;
+    try {
+      final profile = await ref.read(userProfileProvider.future);
+      if (!mounted) return;
+      if (_nameCtrl.text.isEmpty && profile.name.isNotEmpty) {
+        _nameCtrl.text = profile.name;
+      }
+      if (_phoneCtrl.text.isEmpty && profile.phone.isNotEmpty) {
+        _phoneCtrl.text = profile.phone;
+      }
+    } catch (_) {
+      // Fields stay editable if profile cannot be fetched.
+    }
   }
 
   @override
@@ -66,28 +69,6 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
     _guarantorCtrl.dispose();
     _guarantorPhoneCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadCategories() async {
-    try {
-      final response = await ref.read(dioProvider).get('/categories');
-      if (response.data is! List) {
-        throw const FormatException('The categories response was invalid');
-      }
-      if (!mounted) return;
-      setState(() {
-        _categories = (response.data as List)
-            .map((item) => Map<String, dynamic>.from(item as Map))
-            .toList();
-        _loadingCategories = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _categoryError = error.toString();
-        _loadingCategories = false;
-      });
-    }
   }
 
   Future<void> _captureAndUpload(
@@ -118,7 +99,9 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not upload $label: ${_errorMessage(error)}'),
+          content: Text(
+            'Could not upload $label: ${formatApiError(error, fallback: 'Upload failed.')}',
+          ),
         ),
       );
     } finally {
@@ -184,7 +167,20 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   }
 
   Future<void> _submit() async {
+    final name = _nameCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    final bio = _bioCtrl.text.trim();
+    final qualifications = _qualificationsCtrl.text.trim();
     final nic = _nicCtrl.text.trim();
+
+    if (name.isEmpty || bio.isEmpty || qualifications.isEmpty) {
+      _showMessage('Enter your full name, experience bio, and qualifications');
+      return;
+    }
+    if (!RegExp(r'^[+0-9()\-\s]{7,20}$').hasMatch(phone)) {
+      _showMessage('Enter a valid phone number');
+      return;
+    }
     if (!RegExp(r'^([0-9]{9}[vVxX]|[0-9]{12})$').hasMatch(nic)) {
       _showMessage('Enter a valid Sri Lankan NIC number');
       return;
@@ -210,11 +206,11 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
           .put(
             '/kyc/details',
             data: {
-              'name': _nameCtrl.text.trim(),
-              'phone': _phoneCtrl.text.trim(),
-              'bio': _bioCtrl.text.trim(),
+              'name': name,
+              'phone': phone,
+              'bio': bio,
               'nicNumber': nic,
-              'qualifications': _qualificationsCtrl.text.trim(),
+              'qualifications': qualifications,
               'referenceLinks': referenceLinks,
               'categoryIds': _selectedCategoryIds.toList(),
               'serviceRadius': _radiusKm.round(),
@@ -230,7 +226,9 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
       }
     } catch (error) {
       if (mounted) {
-        _showMessage('Could not submit KYC: ${_errorMessage(error)}');
+        _showMessage(
+          'Could not submit KYC: ${formatApiError(error, fallback: 'Submission failed.')}',
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -246,6 +244,11 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   @override
   Widget build(BuildContext context) {
     final bottomNavigationInset = MediaQuery.of(context).viewPadding.bottom;
+    final categoriesAsync = ref.watch(categoriesProvider);
+    final profile = ref.watch(userProfileProvider).asData?.value;
+    final rejectionReason = profile?.workerKycRejectionReason;
+    final loadingCategories = categoriesAsync.isLoading;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Worker profile and KYC'),
@@ -262,6 +265,23 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (rejectionReason != null && rejectionReason.trim().isNotEmpty) ...[
+              Card(
+                color: const Color(0xFFFFEBEE),
+                child: ListTile(
+                  leading: Icon(
+                    Icons.warning_amber_rounded,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  title: const Text(
+                    'Previous submission needs updates',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(rejectionReason),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             const Text(
               'Basic worker details',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -292,31 +312,43 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
               'Niche skills',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
-            if (_loadingCategories) const LinearProgressIndicator(),
-            if (_categoryError != null)
-              Text(
-                'Could not load worker skills: $_categoryError',
-                style: const TextStyle(color: Colors.red),
+            const SizedBox(height: 8),
+            categoriesAsync.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (error, _) => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Could not load worker skills: ${formatApiError(error, fallback: 'Please retry.')}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Retry skills',
+                    onPressed: () => ref.invalidate(categoriesProvider),
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
               ),
-            if (!_loadingCategories && _categoryError == null)
-              Wrap(
+              data: (categories) => Wrap(
                 spacing: 8,
-                children: _categories.map((category) {
-                  final id = int.tryParse('${category['id']}');
-                  if (id == null) return const SizedBox.shrink();
+                children: categories.map((category) {
                   return FilterChip(
-                    label: Text('${category['name_en'] ?? 'Skill'}'),
-                    selected: _selectedCategoryIds.contains(id),
+                    label: Text(category.nameEn),
+                    selected: _selectedCategoryIds.contains(category.id),
                     onSelected: (selected) => setState(() {
                       if (selected) {
-                        _selectedCategoryIds.add(id);
+                        _selectedCategoryIds.add(category.id);
                       } else {
-                        _selectedCategoryIds.remove(id);
+                        _selectedCategoryIds.remove(category.id);
                       }
                     }),
                   );
                 }).toList(),
               ),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _qualificationsCtrl,
@@ -410,7 +442,7 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
         child: ElevatedButton(
           onPressed:
               _saving ||
-                  _loadingCategories ||
+                  loadingCategories ||
                   _uploadingDocument != null ||
                   _uploadedDocuments.length != 3
               ? null

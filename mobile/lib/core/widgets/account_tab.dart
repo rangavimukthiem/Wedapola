@@ -165,7 +165,21 @@ class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           leading: AccountAvatarButton(key: ValueKey(profile.email)),
           title: Text(profile.name.isNotEmpty ? profile.name : 'Your name'),
-          subtitle: Text(profile.email.isNotEmpty ? profile.email : 'Email address unavailable'),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                profile.email.isNotEmpty
+                    ? profile.email
+                    : 'Email address unavailable',
+              ),
+              if (profile.phone.isNotEmpty)
+                Text(
+                  profile.phone,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
           trailing: _saving
               ? const SizedBox(
                   width: 20,

@@ -28,6 +28,8 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
 
+  Future<SharedPreferences>? preferencesFuture;
+
   Future<void> clearExpiredSession() async {
     await storage.delete(key: 'access_token');
     await storage.delete(key: 'refresh_token');
@@ -41,8 +43,9 @@ final dioProvider = Provider<Dio>((ref) {
         if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
         }
-        final preferences = await SharedPreferences.getInstance();
-        final scope = await currentAccountScope(storage);
+        final preferences = await (preferencesFuture ??=
+            SharedPreferences.getInstance());
+        final scope = accountScopeFromToken(token);
         options.headers['X-App-Mode'] =
             preferences.getString('wedapola_role_$scope') == 'worker'
             ? 'worker'

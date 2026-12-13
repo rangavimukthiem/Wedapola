@@ -75,8 +75,11 @@ class _FindJobsGateState extends ConsumerState<FindJobsGate> {
     if (_approved) return const WorkerHomeScreen();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_underReview) context.go('/verification-pending');
-      else context.go('/worker-kyc');
+      if (_underReview) {
+        context.go('/verification-pending');
+      } else {
+        context.go('/worker-kyc');
+      }
     });
     return const Scaffold(body: Center(child: CircularProgressIndicator()));
   }

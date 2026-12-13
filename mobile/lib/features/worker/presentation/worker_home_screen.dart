@@ -4,8 +4,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error.dart';
 import '../../../core/location/location_service.dart';
+import '../../../core/notifications/notifications_sheet.dart';
 import '../../../core/notifications/push_notification_service.dart';
+import '../../../core/utils/date_format.dart';
 import '../../../core/widgets/account_tab.dart';
 import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
@@ -87,29 +90,14 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
       if (mounted) {
         setState(() {
           _loadingNearbyJobs = false;
-          _nearbyJobsError = _errorMessage(error);
+          _nearbyJobsError = formatApiError(
+            error,
+            fallback: 'Could not load nearby jobs.',
+          );
         });
       }
     }
   }
-
-  String _errorMessage(Object error) {
-    if (error is DioException) {
-      final responseData = error.response?.data;
-      if (responseData is Map && responseData['error'] is String) {
-        return responseData['error'] as String;
-      }
-      if (error.response == null) {
-        return 'Cannot reach the Wedapola API. Check your connection.';
-      }
-    }
-    return error.toString().replaceFirst('Exception: ', '');
-  }
-
-  String _formatLeadDate(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
 
   Future<void> _refreshKycStatus() async {
     try {
@@ -163,6 +151,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           ],
         ),
         actions: [
+          const NotificationsBellButton(),
           TextButton.icon(
             onPressed: () => showRoleSwitchAction(context, ref),
             icon: const Icon(Icons.search_rounded),
@@ -171,8 +160,11 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
         ],
       ),
       body: _selectedTabIndex == 0
-          ? ListView(
-              padding: const EdgeInsets.all(16),
+          ? RefreshIndicator(
+              onRefresh: _refreshNearbyJobs,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
               children: [
                 // Availability & KYC Card
                 Card(
@@ -211,7 +203,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Could not update availability: ${_errorMessage(error)}',
+                                      'Could not update availability: ${formatApiError(error, fallback: 'Please try again.')}',
                                     ),
                                   ),
                                 );
@@ -325,7 +317,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                             ),
                             if (lead.startDate != null && lead.endDate != null)
                               Text(
-                                'Available: ${_formatLeadDate(lead.startDate!)} – ${_formatLeadDate(lead.endDate!)}',
+                                'Available: ${formatIsoDate(lead.startDate!)} – ${formatIsoDate(lead.endDate!)}',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: Colors.black54,
@@ -340,6 +332,22 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                             Wrap(
                               spacing: 6,
                               children: [
+                                if (lead.urgency == 'HIGH' ||
+                                    lead.urgency == 'EMERGENCY')
+                                  Chip(
+                                    backgroundColor: const Color(0xFFFFF3E0),
+                                    label: Text(
+                                      lead.urgency == 'EMERGENCY'
+                                          ? '🚨 Emergency'
+                                          : '⚡ Urgent',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFFE65100),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
                                 if (lead.nearHazard)
                                   const Chip(
                                     backgroundColor: Color(0xFFFFEBEE),
@@ -388,7 +396,8 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                     ),
                   ),
               ],
-            )
+            ),
+          )
           : _selectedTabIndex == 1
           ? _buildWorkerActiveJobTab(ref.watch(activeJobProvider))
           : const AccountTab(),
@@ -568,10 +577,9 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   );
   Widget _workerJobCard(WorkerJobRecord job, {required bool active}) {
     final status = job.status.replaceAll('_', ' ').toLowerCase();
-    final date = job.createdAt?.toLocal();
-    final dateLabel = date == null
+    final dateLabel = job.createdAt == null
         ? ''
-        : '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+        : formatDisplayDate(job.createdAt!);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(

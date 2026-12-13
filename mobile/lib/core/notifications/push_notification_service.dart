@@ -31,9 +31,13 @@ class PushNotificationService {
         return;
       }
 
+      // The backend dispatches via Firebase Admin sendEachForMulticast, which
+      // requires an FCM registration token rather than a Firebase Installation ID.
+      // ignore: deprecated_member_use
       final token = await messaging.getToken();
       if (token != null) await _registerToken(token);
 
+      // ignore: deprecated_member_use
       _tokenSubscription = messaging.onTokenRefresh.listen((newToken) {
         unawaited(_registerToken(newToken));
       });

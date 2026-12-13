@@ -11,7 +11,7 @@ import 'package:mobile/features/jobs/data/job_models.dart';
 import 'package:mobile/features/jobs/providers/active_job_provider.dart';
 
 void main() {
-  testWidgets('Explore category dropdown filters the selected category', (
+  testWidgets('Explore category chips and autocomplete filter categories', (
     tester,
   ) async {
     final container = ProviderContainer(
@@ -42,10 +42,25 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Service category'), findsOneWidget);
+    expect(find.text('All services'), findsOneWidget);
+    expect(find.text('Plumbing'), findsOneWidget);
+
+    await tester.tap(find.text('Plumbing'));
+    await tester.pumpAndSettle();
+    expect(container.read(selectedCategoryProvider), 8);
+
     await tester.tap(find.text('All services'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Plumbing').last);
+    expect(container.read(selectedCategoryProvider), isNull);
+
+    await tester.enterText(find.byType(TextField), 'Plumb');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ListTile),
+        matching: find.text('Plumbing'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(container.read(selectedCategoryProvider), 8);

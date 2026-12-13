@@ -4,6 +4,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 Future<String> currentAccountScope(FlutterSecureStorage storage) async {
   final token = await storage.read(key: 'access_token');
+  return accountScopeFromToken(token);
+}
+
+String accountScopeFromToken(String? token) {
   if (token == null || token.isEmpty) return 'guest';
 
   try {
