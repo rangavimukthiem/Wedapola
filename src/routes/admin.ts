@@ -23,5 +23,8 @@ router.get('/inquiries', adminController.getInquiries.bind(adminController));
 router.patch('/inquiries/:id/status', adminController.updateInquiryStatus.bind(adminController));
 router.get('/reviews/quarantine', adminController.getQuarantinedReviews.bind(adminController));
 router.patch('/reviews/:id/status', adminController.updateReviewStatus.bind(adminController));
+router.get('/monetization', adminController.getMonetizationOverview.bind(adminController));
+router.patch('/monetization/transactions/:id/review', adminController.reviewMonetizationTransaction.bind(adminController));
+router.post('/monetization/technicians/:id/credits', adminController.adjustWorkerCredits.bind(adminController));
 
 export default router;

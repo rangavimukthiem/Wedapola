@@ -47,6 +47,13 @@ CREATE TABLE IF NOT EXISTS technician_profiles (
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
     service_radius INT DEFAULT 15,
+    quote_credits INT NOT NULL DEFAULT 0,
+    starter_credits_granted BOOLEAN NOT NULL DEFAULT FALSE,
+    featured_until DATETIME NULL,
+    subscription_plan_code VARCHAR(50) NULL,
+    subscription_expires_at DATETIME NULL,
+    subscription_quotes_remaining INT NULL,
+    priority_alerts_until DATETIME NULL,
     rating DECIMAL(3, 2) DEFAULT 0.00,
     total_reviews INT DEFAULT 0,
     completed_jobs_count INT DEFAULT 0,
@@ -214,6 +221,40 @@ CREATE TABLE IF NOT EXISTS notifications (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS monetization_plans (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(50) NOT NULL UNIQUE,
+    type ENUM('CREDIT_BUNDLE', 'VISIBILITY_BOOST', 'SUBSCRIPTION') NOT NULL,
+    name_en VARCHAR(120) NOT NULL,
+    name_si VARCHAR(120),
+    description_en VARCHAR(255) NOT NULL,
+    price_lkr DECIMAL(10, 2) NOT NULL,
+    credits_amount INT NOT NULL DEFAULT 0,
+    boost_days INT NOT NULL DEFAULT 0,
+    subscription_days INT NOT NULL DEFAULT 0,
+    monthly_quote_limit INT NULL,
+    priority_alerts BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    display_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS monetization_transactions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    technician_id INT NOT NULL,
+    plan_code VARCHAR(50) NULL,
+    transaction_type ENUM('STARTER_GRANT', 'CREDIT_PURCHASE', 'BOOST_PURCHASE', 'SUBSCRIPTION_PURCHASE', 'QUOTE_DEDUCTION', 'ADMIN_ADJUSTMENT') NOT NULL,
+    amount_lkr DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    credits_delta INT NOT NULL DEFAULT 0,
+    payment_method ENUM('FREE', 'LANKA_QR', 'CARD', 'BANK_TRANSFER', 'WALLET') NOT NULL DEFAULT 'FREE',
+    payment_reference VARCHAR(120) NULL,
+    status ENUM('PENDING', 'COMPLETED', 'REJECTED') NOT NULL DEFAULT 'COMPLETED',
+    notes VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (technician_id) REFERENCES technician_profiles(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Initial Seed Data: Sri Lankan Localization & Service Taxonomy
 CREATE TEMPORARY TABLE IF NOT EXISTS service_category_seed (
     group_name_en VARCHAR(255) NOT NULL,
@@ -276,3 +317,14 @@ WHERE NOT EXISTS (
 );
 
 DROP TEMPORARY TABLE service_category_seed;
+
+INSERT IGNORE INTO monetization_plans (
+    code, type, name_en, name_si, description_en, price_lkr, credits_amount, boost_days, subscription_days, monthly_quote_limit, priority_alerts, display_order
+) VALUES
+('CREDITS_10', 'CREDIT_BUNDLE', '10 Quote Credits', 'Quote ක්‍රෙඩිට් 10', 'Submit up to 10 customer quotes anytime with no expiry.', 450.00, 10, 0, 0, NULL, FALSE, 1),
+('CREDITS_25', 'CREDIT_BUNDLE', '25 Quote Credits', 'Quote ක්‍රෙඩිට් 25', 'Most popular bundle for steady jobs (~LKR 38/quote).', 950.00, 25, 0, 0, NULL, FALSE, 2),
+('CREDITS_60', 'CREDIT_BUNDLE', '60 Quote Credits', 'Quote ක්‍රෙඩිට් 60', 'High-volume bundle for busy teams (~LKR 32.50/quote).', 1950.00, 60, 0, 0, NULL, FALSE, 3),
+('BOOST_7D', 'VISIBILITY_BOOST', '7-Day Local Spotlight', 'දින 7 ප්‍රමුඛ ස්ථානගත කිරීම', 'Verified workers rank at the top of matching nearby searches for 7 days.', 500.00, 0, 7, 0, NULL, FALSE, 4),
+('BOOST_30D', 'VISIBILITY_BOOST', '30-Day Featured Placement', 'දින 30 විශේෂිත ප්‍රදර්ශනය', 'Featured badge + top placement in matching local search for 30 days.', 1500.00, 0, 30, 0, NULL, FALSE, 5),
+('SUB_MONTHLY_PRO', 'SUBSCRIPTION', 'Monthly Pro Plan', 'මාසික Pro සාමාජිකත්වය', '50 quotes/month, Priority job alerts, and 7-day Featured Spotlight.', 2500.00, 0, 7, 30, 50, TRUE, 6),
+('SUB_MONTHLY_UNLIMITED', 'SUBSCRIPTION', 'Monthly Unlimited Plan', 'මාසික Unlimited සාමාජිකත්වය', 'Unlimited monthly quotes, Priority job alerts, and 30-day Featured Spotlight.', 4500.00, 0, 30, 30, NULL, TRUE, 7);

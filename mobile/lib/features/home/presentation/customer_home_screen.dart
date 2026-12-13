@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/notifications/notifications_sheet.dart';
+import '../../../core/utils/auto_refresh.dart';
 import '../../../core/utils/date_format.dart';
 import '../../../core/widgets/account_tab.dart';
 import '../../../core/widgets/role_switch_action.dart';
@@ -23,12 +24,47 @@ class CustomerHomeScreen extends ConsumerStatefulWidget {
 
 class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
   Timer? _searchDebounce;
+  late final AutoRefreshController _autoRefresh;
   String? _selectedCategoryText;
   TextEditingController? _searchFieldController;
   int _selectedTabIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    _autoRefresh = AutoRefreshController(
+      interval: const Duration(seconds: 25),
+      shouldRefresh: () => mounted && _selectedTabIndex != 2,
+      onRefresh: _refreshActiveTab,
+    )..start();
+  }
+
+  Future<void> _refreshActiveTab() async {
+    if (!mounted) return;
+    if (_selectedTabIndex == 0) {
+      if (ref.read(categoriesProvider).hasError) {
+        ref.invalidate(categoriesProvider);
+      }
+      ref.invalidate(availableTechniciansProvider);
+      if (ref.read(activeJobProvider) != null) {
+        await ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
+      }
+    } else if (_selectedTabIndex == 1) {
+      ref.invalidate(customerRequestsProvider);
+      final hasBooked =
+          ref.read(customerRequestsProvider).asData?.value.any(
+            (r) => r.status != 'REQUESTED' && r.status != 'QUOTED',
+          ) ??
+          false;
+      if (hasBooked) {
+        ref.invalidate(customerJobsProvider);
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    _autoRefresh.dispose();
     _searchDebounce?.cancel();
     super.dispose();
   }
@@ -595,111 +631,216 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           ),
         ),
       ),
-      data: (requests) => RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(customerRequestsProvider);
-          ref.invalidate(customerJobsProvider);
-        },
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (bookedJobs.isNotEmpty) ...[
-              Text(
-                'Booked jobs (${bookedJobs.length})',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+      data: (requests) {
+        final bookedRequestIds = bookedJobs.map((j) => j.requestId).toSet();
+        final unbookedRequests = requests
+            .where((r) => !bookedRequestIds.contains(r.id))
+            .toList();
+
+        final activeJobs = bookedJobs.where((j) => j.isActive).toList();
+        final completedJobs = bookedJobs.where((j) => j.isCompleted).toList();
+        final cancelledJobs = bookedJobs
+            .where((j) => j.isCancelledOrDisputed)
+            .toList();
+
+        final activeRequests = unbookedRequests
+            .where((r) => r.isActive)
+            .toList();
+        final completedRequests = unbookedRequests
+            .where((r) => r.isCompleted)
+            .toList();
+        final cancelledRequests = unbookedRequests
+            .where((r) => r.isCancelledOrDisputed)
+            .toList();
+
+        final activeCount = activeJobs.length + activeRequests.length;
+        final completedCount =
+            completedJobs.length + completedRequests.length;
+        final cancelledCount =
+            cancelledJobs.length + cancelledRequests.length;
+
+        return DefaultTabController(
+          length: 3,
+          child: Column(
+            children: [
+              Material(
+                color: Theme.of(context).colorScheme.surface,
+                child: TabBar(
+                  tabs: [
+                    Tab(text: 'Active ($activeCount)'),
+                    Tab(text: 'Completed ($completedCount)'),
+                    Tab(text: 'Cancelled ($cancelledCount)'),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              ...bookedJobs.map((job) {
-                CustomerRequest? matchingRequest;
-                for (final req in requests) {
-                  if (req.id == job.requestId) {
-                    matchingRequest = req;
-                    break;
-                  }
-                }
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.engineering_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    title: Text(
-                      '${matchingRequest?.categoryName ?? 'Service job'} • Job #${job.id}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      '${job.workerName} • ${job.jobStatus.label}',
-                    ),
-                    trailing: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _customerJobsList(
                       children: [
-                        Text(
-                          'LKR ${job.agreedTotal.toStringAsFixed(0)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ...activeJobs.map(
+                          (job) => _customerJobCard(job, requests),
                         ),
-                        const Icon(Icons.chevron_right_rounded, size: 18),
+                        ...activeRequests.map(
+                          (request) => _CustomerRequestCard(request: request),
+                        ),
+                        if (activeCount == 0)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 28),
+                            child: Text(
+                              'No active job requests yet. Post a job to connect with nearby workers.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () => context.push('/post-job'),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Post another job'),
+                        ),
                       ],
                     ),
-                    onTap: () async {
-                      await ref
-                          .read(activeJobProvider.notifier)
-                          .loadCustomerJob(
-                            job,
-                            matchingRequest: matchingRequest,
-                          );
-                      if (mounted) context.push('/active-job');
-                    },
-                  ),
-                );
-              }),
-              const SizedBox(height: 12),
-            ],
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Your jobs (${requests.length})',
-                  style: Theme.of(context).textTheme.titleLarge,
+                    _customerJobsList(
+                      children: [
+                        if (completedCount == 0)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 28),
+                            child: Text(
+                              'Completed jobs will appear here.',
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        else ...[
+                          ...completedJobs.map(
+                            (job) => _customerJobCard(job, requests),
+                          ),
+                          ...completedRequests.map(
+                            (request) =>
+                                _CustomerRequestCard(request: request),
+                          ),
+                        ],
+                      ],
+                    ),
+                    _customerJobsList(
+                      children: [
+                        if (cancelledCount == 0)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 28),
+                            child: Text(
+                              'Cancelled or expired jobs will appear here.',
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        else ...[
+                          ...cancelledJobs.map(
+                            (job) => _customerJobCard(
+                              job,
+                              requests,
+                              cancelled: true,
+                            ),
+                          ),
+                          ...cancelledRequests.map(
+                            (request) =>
+                                _CustomerRequestCard(request: request),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Refresh jobs',
-                  onPressed: () {
-                    ref.invalidate(customerRequestsProvider);
-                    ref.invalidate(customerJobsProvider);
-                  },
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-            if (requests.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Text(
-                  'No job requests yet. Post a job to connect with nearby workers.',
-                  textAlign: TextAlign.center,
-                ),
-              )
-            else
-              ...requests.map(
-                (request) => _CustomerRequestCard(request: request),
               ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => context.push('/post-job'),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Post another job'),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _customerJobsList({required List<Widget> children}) => RefreshIndicator(
+    onRefresh: () async {
+      ref.invalidate(customerRequestsProvider);
+      ref.invalidate(customerJobsProvider);
+    },
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              tooltip: 'Refresh jobs',
+              onPressed: () {
+                ref.invalidate(customerRequestsProvider);
+                ref.invalidate(customerJobsProvider);
+              },
+              icon: const Icon(Icons.refresh_rounded),
             ),
           ],
         ),
+        ...children,
+      ],
+    ),
+  );
+
+  Widget _customerJobCard(
+    CustomerJobRecord job,
+    List<CustomerRequest> requests, {
+    bool cancelled = false,
+  }) {
+    CustomerRequest? matchingRequest;
+    for (final req in requests) {
+      if (req.id == job.requestId) {
+        matchingRequest = req;
+        break;
+      }
+    }
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: cancelled
+              ? const Color(0xFFFFEBEE)
+              : job.isCompleted
+              ? const Color(0xFFE8F5E9)
+              : Theme.of(context).colorScheme.primaryContainer,
+          child: Icon(
+            cancelled
+                ? Icons.cancel_outlined
+                : job.isCompleted
+                ? Icons.task_alt_rounded
+                : Icons.engineering_rounded,
+            color: cancelled
+                ? Theme.of(context).colorScheme.error
+                : job.isCompleted
+                ? Colors.green
+                : Theme.of(context).colorScheme.primary,
+          ),
+        ),
+        title: Text(
+          '${matchingRequest?.categoryName ?? 'Service job'} • Job #${job.id}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text('${job.workerName} • ${job.jobStatus.label}'),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              'LKR ${job.agreedTotal.toStringAsFixed(0)}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            if (!cancelled) const Icon(Icons.chevron_right_rounded, size: 18),
+          ],
+        ),
+        onTap: cancelled
+            ? null
+            : () async {
+                await ref
+                    .read(activeJobProvider.notifier)
+                    .loadCustomerJob(job, matchingRequest: matchingRequest);
+                if (mounted) context.push('/active-job');
+              },
       ),
     );
   }
@@ -1185,6 +1326,28 @@ class _WorkerCard extends StatelessWidget {
                         spacing: 6,
                         runSpacing: 4,
                         children: [
+                          if (worker.isFeatured)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF3E0),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFFFB74D),
+                                ),
+                              ),
+                              child: const Text(
+                                'FEATURED',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFE65100),
+                                ),
+                              ),
+                            ),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,

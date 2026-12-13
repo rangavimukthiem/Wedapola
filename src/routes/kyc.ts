@@ -16,6 +16,7 @@ router.post('/upload', upload.single('file'), kycController.uploadDocument.bind(
 router.put('/details', kycController.submitKycDetails.bind(kycController));
 router.post('/fcm-token', kycController.registerFcmToken.bind(kycController));
 router.get('/notifications', kycController.getNotifications.bind(kycController));
+router.patch('/notifications/read-all', kycController.markAllNotificationsRead.bind(kycController));
 router.patch('/notifications/:id/read', kycController.markNotificationRead.bind(kycController));
 
 export default router;

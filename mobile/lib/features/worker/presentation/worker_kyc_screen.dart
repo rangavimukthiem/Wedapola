@@ -9,6 +9,8 @@ import '../../auth/providers/app_mode_provider.dart';
 import '../../home/providers/home_provider.dart';
 import '../data/kyc_upload_service.dart';
 
+final kycImagePickerProvider = Provider<ImagePicker>((ref) => ImagePicker());
+
 class WorkerKycScreen extends ConsumerStatefulWidget {
   const WorkerKycScreen({super.key});
 
@@ -25,7 +27,6 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   final _referencesCtrl = TextEditingController();
   final _guarantorCtrl = TextEditingController();
   final _guarantorPhoneCtrl = TextEditingController();
-  final _picker = ImagePicker();
   final Set<int> _selectedCategoryIds = {};
   final Set<String> _uploadedDocuments = {};
   final Map<String, XFile> _pendingDocuments = {};
@@ -74,8 +75,9 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
   Future<void> _captureAndUpload(
     String docType,
     String label,
-    CameraDevice camera,
-  ) async {
+    CameraDevice camera, {
+    ImageSource source = ImageSource.camera,
+  }) async {
     if (_uploadingDocument != null) return;
     setState(() {
       _uploadingDocument = docType;
@@ -84,14 +86,21 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
     try {
       final image =
           _pendingDocuments[docType] ??
-          await _picker.pickImage(
-            source: ImageSource.camera,
+          await ref.read(kycImagePickerProvider).pickImage(
+            source: source,
             preferredCameraDevice: camera,
             imageQuality: 85,
             maxWidth: 2000,
             maxHeight: 2000,
           );
       if (image == null) return;
+      final mimeType = kycImageMimeType(image);
+      if (mimeType == null) {
+        if (mounted) {
+          _showMessage('Choose a JPEG, PNG, or WebP image for $label.');
+        }
+        return;
+      }
       _pendingDocuments[docType] = image;
 
       await _uploadImage(docType, label, image);
@@ -107,6 +116,44 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
     } finally {
       if (mounted) setState(() => _uploadingDocument = null);
     }
+  }
+
+  Future<void> _chooseSourceAndUpload(
+    String docType,
+    String label,
+    CameraDevice camera,
+  ) async {
+    if (_uploadingDocument != null) return;
+    if (_pendingDocuments.containsKey(docType)) {
+      await _captureAndUpload(docType, label, camera);
+      return;
+    }
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: Text('Take $label photo'),
+              onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text('Attach existing $label image'),
+              onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    await _captureAndUpload(docType, label, camera, source: source);
   }
 
   Future<void> _uploadImage(String docType, String label, XFile image) async {
@@ -132,10 +179,12 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
     String docType,
     String label,
     IconData icon,
-    CameraDevice camera,
-  ) {
+    CameraDevice camera, {
+    bool allowGallery = false,
+  }) {
     final uploaded = _uploadedDocuments.contains(docType);
     final uploading = _uploadingDocument == docType;
+    final hasPending = _pendingDocuments.containsKey(docType);
     return Card(
       child: ListTile(
         leading: Icon(
@@ -147,9 +196,11 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
           uploading
               ? 'Checking connection and uploading ($_uploadAttempt/$kycUploadMaxAttempts)…'
               : uploaded
-              ? 'Captured and uploaded'
-              : _pendingDocuments.containsKey(docType)
+              ? 'Uploaded'
+              : hasPending
               ? 'Upload failed. Tap to retry the saved image'
+              : allowGallery
+              ? 'Take a photo or attach an existing image'
               : 'Capture using camera',
         ),
         trailing: uploading
@@ -158,9 +209,41 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
+            : allowGallery && !hasPending
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Take $label photo',
+                    onPressed: _uploadingDocument == null
+                        ? () => _captureAndUpload(
+                            docType,
+                            label,
+                            camera,
+                            source: ImageSource.camera,
+                          )
+                        : null,
+                    icon: const Icon(Icons.camera_alt_outlined),
+                  ),
+                  IconButton(
+                    tooltip: 'Attach existing $label image',
+                    onPressed: _uploadingDocument == null
+                        ? () => _captureAndUpload(
+                            docType,
+                            label,
+                            camera,
+                            source: ImageSource.gallery,
+                          )
+                        : null,
+                    icon: const Icon(Icons.photo_library_outlined),
+                  ),
+                ],
+              )
             : const Icon(Icons.camera_alt_outlined),
         onTap: _uploadingDocument == null
-            ? () => _captureAndUpload(docType, label, camera)
+            ? () => allowGallery
+                  ? _chooseSourceAndUpload(docType, label, camera)
+                  : _captureAndUpload(docType, label, camera)
             : null,
       ),
     );
@@ -395,11 +478,11 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
             ),
             const SizedBox(height: 18),
             const Text(
-              'Capture identity documents',
+              'Identity documents',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const Text(
-              'Each document is captured with your camera and uploaded privately. Gallery uploads are not used.',
+              'Take a photo or attach an existing image for your NIC front and back. Selfie must be captured live with your camera.',
             ),
             const SizedBox(height: 8),
             _documentTile(
@@ -407,12 +490,14 @@ class _WorkerKycScreenState extends ConsumerState<WorkerKycScreen> {
               'NIC front',
               Icons.badge_outlined,
               CameraDevice.rear,
+              allowGallery: true,
             ),
             _documentTile(
               'nic_back',
               'NIC back',
               Icons.badge_outlined,
               CameraDevice.rear,
+              allowGallery: true,
             ),
             _documentTile(
               'selfie',

@@ -54,6 +54,18 @@ void main() {
                   );
                   return;
                 }
+                if (options.path == '/kyc/notifications/read-all') {
+                  isRead = true;
+                  markedIds.add('all');
+                  handler.resolve(
+                    Response(
+                      requestOptions: options,
+                      statusCode: 200,
+                      data: {'success': true},
+                    ),
+                  );
+                  return;
+                }
                 handler.resolve(
                   Response(requestOptions: options, statusCode: 200, data: {}),
                 );
@@ -84,10 +96,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('New Quote Received'), findsOneWidget);
-    await tester.tap(find.text('New Quote Received'));
+    expect(find.text('Mark all read'), findsOneWidget);
+    await tester.tap(find.text('Mark all read'));
     await tester.pumpAndSettle();
 
-    expect(markedIds, ['5']);
+    expect(markedIds, ['all']);
   });
 
   testWidgets('AccountTab shows profile name, email, phone and updates name', (
@@ -113,6 +126,13 @@ void main() {
                         'customerProfile': {
                           'name': currentName,
                           'phone': '+94771234567',
+                          'rating': '4.80',
+                          'total_reviews': 5,
+                        },
+                        'workerProfile': {
+                          'rating': '4.95',
+                          'total_reviews': 12,
+                          'completed_jobs_count': 15,
                         },
                       },
                     ),
@@ -153,6 +173,12 @@ void main() {
     expect(find.text('Kasun Silva'), findsOneWidget);
     expect(find.text('kasun@example.com'), findsOneWidget);
     expect(find.text('+94771234567'), findsOneWidget);
+    expect(find.text('Customer rating'), findsOneWidget);
+    expect(find.text('4.8'), findsOneWidget);
+    expect(find.text('5 reviews'), findsOneWidget);
+    expect(find.text('Worker rating'), findsOneWidget);
+    expect(find.text('5.0'), findsOneWidget);
+    expect(find.text('12 reviews • 15 jobs'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Edit name'));
     await tester.pumpAndSettle();

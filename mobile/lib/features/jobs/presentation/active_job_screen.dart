@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/utils/auto_refresh.dart';
 import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../data/job_models.dart';
@@ -28,7 +27,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   bool _updatingJob = false;
   String? _uploadingPhotoType;
   final Set<String> _selectedTags = {'⏱️ On Time • වේලාවට පැමිණියා'};
-  Timer? _quoteRefreshTimer;
+  late final AutoRefreshController _autoRefresh;
 
   static const List<String> _bilingualChips = [
     '⏱️ On Time • වේලාවට පැමිණියා',
@@ -41,23 +40,26 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   @override
   void initState() {
     super.initState();
-    _quoteRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (!mounted) return;
-      final job = ref.read(activeJobProvider);
-      if (job == null) return;
-      if (job.status == JobStatus.openForQuotes &&
-          ref.read(appModeProvider).role == AppRole.client) {
-        ref.invalidate(requestQuotesProvider(job.id));
-      } else if (job.status.index >= JobStatus.accepted.index &&
-          job.status != JobStatus.reviewed) {
-        ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
-      }
-    });
+    _autoRefresh = AutoRefreshController(
+      interval: const Duration(seconds: 15),
+      shouldRefresh: () => mounted && ref.read(activeJobProvider) != null,
+      onRefresh: () async {
+        final job = ref.read(activeJobProvider);
+        if (job == null) return;
+        if (job.status == JobStatus.openForQuotes &&
+            ref.read(appModeProvider).role == AppRole.client) {
+          ref.invalidate(requestQuotesProvider(job.id));
+        } else if (job.status.index >= JobStatus.accepted.index &&
+            job.status != JobStatus.reviewed) {
+          await ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
+        }
+      },
+    )..start();
   }
 
   @override
   void dispose() {
-    _quoteRefreshTimer?.cancel();
+    _autoRefresh.dispose();
     _pinCtrl.dispose();
     _commentCtrl.dispose();
     super.dispose();

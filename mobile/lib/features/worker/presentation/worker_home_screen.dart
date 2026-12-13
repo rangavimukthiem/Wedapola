@@ -1,6 +1,4 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
@@ -8,6 +6,7 @@ import '../../../core/network/api_error.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/notifications/notifications_sheet.dart';
 import '../../../core/notifications/push_notification_service.dart';
+import '../../../core/utils/auto_refresh.dart';
 import '../../../core/utils/date_format.dart';
 import '../../../core/widgets/account_tab.dart';
 import '../../../core/widgets/role_switch_action.dart';
@@ -15,14 +14,7 @@ import '../../auth/providers/app_mode_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../jobs/data/job_models.dart';
 import '../../jobs/providers/active_job_provider.dart';
-
-final pushNotificationServiceProvider = Provider<PushNotificationService>((
-  ref,
-) {
-  final service = PushNotificationService(ref.watch(dioProvider));
-  ref.onDispose(() => service.dispose());
-  return service;
-});
+import '../providers/monetization_provider.dart';
 
 class WorkerHomeScreen extends ConsumerStatefulWidget {
   const WorkerHomeScreen({super.key});
@@ -35,35 +27,52 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   bool _loadingNearbyJobs = true;
   String? _nearbyJobsError;
   int _selectedTabIndex = 0;
-  Timer? _workerJobsRefreshTimer;
+  late final AutoRefreshController _autoRefresh;
 
   @override
   void initState() {
     super.initState();
+    _autoRefresh = AutoRefreshController(
+      interval: const Duration(seconds: 20),
+      shouldRefresh: () =>
+          mounted &&
+          _selectedTabIndex != 2 &&
+          ref.read(authStateProvider) is AuthAuthenticated,
+      onRefresh: () async {
+        if (_selectedTabIndex == 0) {
+          await _refreshKycStatus();
+          ref.invalidate(workerWalletProvider);
+          if (!_loadingNearbyJobs) {
+            await _refreshNearbyJobs(silent: true);
+          }
+        } else if (_selectedTabIndex == 1) {
+          ref.invalidate(workerJobsProvider);
+          await ref
+              .read(activeJobProvider.notifier)
+              .refreshActiveJobFromServer();
+        }
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(pushNotificationServiceProvider).initializeForWorker();
+        ref
+            .read(pushNotificationServiceProvider)
+            .initializeForAuthenticatedUser();
         _refreshKycStatus();
         _refreshNearbyJobs();
-        _workerJobsRefreshTimer = Timer.periodic(const Duration(seconds: 20), (
-          _,
-        ) {
-          if (mounted && _selectedTabIndex == 1) {
-            ref.invalidate(workerJobsProvider);
-          }
-        });
+        _autoRefresh.start();
       }
     });
   }
 
   @override
   void dispose() {
-    _workerJobsRefreshTimer?.cancel();
+    _autoRefresh.dispose();
     super.dispose();
   }
 
-  Future<void> _refreshNearbyJobs() async {
-    if (mounted) {
+  Future<void> _refreshNearbyJobs({bool silent = false}) async {
+    if (mounted && !silent) {
       setState(() {
         _loadingNearbyJobs = true;
         _nearbyJobsError = null;
@@ -84,10 +93,13 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
             longitude: position.longitude,
           );
       if (mounted) {
-        setState(() => _loadingNearbyJobs = false);
+        setState(() {
+          _loadingNearbyJobs = false;
+          _nearbyJobsError = null;
+        });
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && (!silent || ref.read(workerLeadsProvider).isEmpty)) {
         setState(() {
           _loadingNearbyJobs = false;
           _nearbyJobsError = formatApiError(
@@ -241,6 +253,8 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                _WorkerMonetizationBanner(kycApproved: kycApproved),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -462,15 +476,16 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
             .toList();
 
         return DefaultTabController(
-          length: 2,
+          length: 3,
           child: Column(
             children: [
               Material(
                 color: Theme.of(context).colorScheme.surface,
                 child: TabBar(
                   tabs: [
-                    Tab(text: 'Active Jobs (${activeJobs.length})'),
+                    Tab(text: 'Active (${activeJobs.length})'),
                     Tab(text: 'Completed (${completedJobs.length})'),
+                    Tab(text: 'Cancelled (${closedJobs.length})'),
                   ],
                 ),
               ),
@@ -531,18 +546,27 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
                           ...completedJobs.map(
                             (job) => _workerJobCard(job, active: false),
                           ),
-                        if (closedJobs.isNotEmpty) ...[
+                      ],
+                    ),
+                    _workerJobsList(
+                      children: [
+                        if (closedJobs.isEmpty)
                           const Padding(
-                            padding: EdgeInsets.only(top: 20, bottom: 8),
-                            child: Text(
-                              'Cancelled or disputed',
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                            padding: EdgeInsets.symmetric(vertical: 20),
+                            child: Center(
+                              child: Text(
+                                'Cancelled or disputed jobs will appear here.',
+                              ),
+                            ),
+                          )
+                        else
+                          ...closedJobs.map(
+                            (job) => _workerJobCard(
+                              job,
+                              active: false,
+                              cancelled: true,
                             ),
                           ),
-                          ...closedJobs.map(
-                            (job) => _workerJobCard(job, active: false),
-                          ),
-                        ],
                       ],
                     ),
                   ],
@@ -575,7 +599,11 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
       ],
     ),
   );
-  Widget _workerJobCard(WorkerJobRecord job, {required bool active}) {
+  Widget _workerJobCard(
+    WorkerJobRecord job, {
+    required bool active,
+    bool cancelled = false,
+  }) {
     final status = job.status.replaceAll('_', ' ').toLowerCase();
     final dateLabel = job.createdAt == null
         ? ''
@@ -584,11 +612,18 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: active
+          backgroundColor: cancelled
+              ? const Color(0xFFFFEBEE)
+              : active
               ? Theme.of(context).colorScheme.primaryContainer
               : const Color(0xFFE8F5E9),
           child: Icon(
-            active ? Icons.work_outline_rounded : Icons.task_alt_rounded,
+            cancelled
+                ? Icons.cancel_outlined
+                : active
+                ? Icons.work_outline_rounded
+                : Icons.task_alt_rounded,
+            color: cancelled ? Theme.of(context).colorScheme.error : null,
           ),
         ),
         title: Text('${job.categoryName} • Job #${job.id}'),
@@ -616,8 +651,54 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
     if (!mounted || sent != true) return;
 
     ref.read(workerLeadsProvider.notifier).markQuoteSubmitted(lead.requestId);
+    ref.invalidate(workerWalletProvider);
     ScaffoldMessenger.of(this.context).showSnackBar(
       const SnackBar(content: Text('Quotation sent successfully.')),
+    );
+  }
+}
+
+class _WorkerMonetizationBanner extends ConsumerWidget {
+  const _WorkerMonetizationBanner({required this.kycApproved});
+
+  final bool kycApproved;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final walletAsync = ref.watch(workerWalletProvider);
+    final wallet = walletAsync.asData?.value;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    final subtitle = wallet == null
+        ? (kycApproved
+              ? 'Manage quote credits, featured placement & monthly plans'
+              : 'Complete KYC for 5 free starter quote credits')
+        : [
+            wallet.quoteAllowanceSummary,
+            if (wallet.isFeatured) 'Featured Boost On',
+            if (wallet.hasPriorityAlerts) 'Priority Alerts',
+          ].join(' • ');
+
+    return Card(
+      color: primary.withValues(alpha: 0.06),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: ListTile(
+        leading: Icon(Icons.bolt_rounded, color: primary),
+        title: const Text(
+          'Credits, Boosts & Plans',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+        ),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+        trailing: TextButton(
+          onPressed: () => context.push('/worker-plans'),
+          child: Text(
+            wallet != null && !wallet.canSubmitQuote && kycApproved
+                ? 'Top up'
+                : 'Manage →',
+          ),
+        ),
+        onTap: () => context.push('/worker-plans'),
+      ),
     );
   }
 }
@@ -721,12 +802,10 @@ class _QuoteDialogState extends ConsumerState<_QuoteDialog> {
       if (mounted) {
         setState(() {
           _submitting = false;
-          _errorMessage =
-              error is DioException &&
-                  error.response?.data is Map &&
-                  error.response?.data['error'] is String
-              ? error.response!.data['error'] as String
-              : 'Could not send quote: $error';
+          _errorMessage = formatApiError(
+            error,
+            fallback: 'Could not send quote.',
+          );
         });
       }
     }
@@ -782,6 +861,20 @@ class _QuoteDialogState extends ConsumerState<_QuoteDialog> {
                 _errorMessage!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
+              if (_errorMessage!.toLowerCase().contains('credit')) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop(false);
+                      context.push('/worker-plans');
+                    },
+                    icon: const Icon(Icons.bolt_rounded, size: 16),
+                    label: const Text('Get Credits & Plans'),
+                  ),
+                ),
+              ],
             ],
           ],
         ),

@@ -2,6 +2,7 @@ import pool from '../config/db';
 import { notificationService } from './NotificationService';
 import { storageService } from './storage/StorageService';
 import { UploadedFile } from './storage/StorageProvider';
+import { monetizationService } from './MonetizationService';
 
 export class JobService {
     private async getCustomerProfileId(userId: number): Promise<number> {
@@ -147,59 +148,81 @@ export class JobService {
 
     async submitQuote(userId: number, requestId: number, data: any) {
         const technicianId = await this.getTechnicianProfileId(userId);
-        const [workerRows]: any = await pool.execute(
-            'SELECT verification_status FROM technician_profiles WHERE id = ?',
-            [technicianId]
-        );
-        if (!['BASIC_VERIFIED', 'TRUSTED', 'PRO'].includes(workerRows[0]?.verification_status)) {
-            throw new Error('Worker KYC must be approved before submitting quotes');
-        }
-        const [requestRows]: any = await pool.execute(
-            `SELECT id, status, target_technician_id,
-                    (end_date IS NOT NULL AND end_date < CURRENT_DATE()) AS expired
-             FROM service_requests WHERE id = ?`,
-            [requestId]
-        );
-        if (requestRows.length === 0) throw new Error('Request not found');
-        if (Number(requestRows[0].expired) === 1 ||
-            !['REQUESTED', 'QUOTED'].includes(requestRows[0].status)) {
-            throw new Error('This request is no longer accepting quotes');
-        }
-        if (requestRows[0].target_technician_id &&
-            requestRows[0].target_technician_id !== technicianId) {
-            throw new Error('This request is no longer accepting quotes');
-        }
-        const [existingQuotes]: any = await pool.execute(
-            'SELECT id FROM quotes WHERE request_id = ? AND technician_id = ? LIMIT 1',
-            [requestId, technicianId]
-        );
-        if (existingQuotes.length > 0) {
-            throw new Error('You have already submitted a quote for this request');
-        }
         const laborCost = Number(data.laborCost);
         const materialCost = data.materialCost === undefined ? 0 : Number(data.materialCost);
         const total = laborCost + materialCost;
         if (!Number.isFinite(total)) throw new Error('Quote total is invalid');
 
-        const query = `
-            INSERT INTO quotes (request_id, technician_id, labor_cost, material_cost, total, description, estimated_duration_hours, available_time)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `;
+        const connection = await pool.getConnection();
+        let quoteId = 0;
+        let creditUsage: any;
 
-        const [result]: any = await pool.execute(query, [
-            requestId,
-            technicianId,
-            laborCost,
-            materialCost,
-            total,
-            typeof data.description === 'string' && data.description.trim()
-                ? data.description.trim()
-                : null,
-            data.estimatedDurationHours || null,
-            data.availableTime || null
-        ]);
+        try {
+            await connection.beginTransaction();
 
-        await pool.execute('UPDATE service_requests SET status = "QUOTED" WHERE id = ? AND status = "REQUESTED"', [requestId]);
+            const [workerRows]: any = await connection.execute(
+                'SELECT verification_status FROM technician_profiles WHERE id = ? FOR UPDATE',
+                [technicianId]
+            );
+            if (!['BASIC_VERIFIED', 'TRUSTED', 'PRO'].includes(workerRows[0]?.verification_status)) {
+                throw new Error('Worker KYC must be approved before submitting quotes');
+            }
+            const [requestRows]: any = await connection.execute(
+                `SELECT id, status, target_technician_id,
+                        (end_date IS NOT NULL AND end_date < CURRENT_DATE()) AS expired
+                 FROM service_requests WHERE id = ? FOR UPDATE`,
+                [requestId]
+            );
+            if (requestRows.length === 0) throw new Error('Request not found');
+            if (Number(requestRows[0].expired) === 1 ||
+                !['REQUESTED', 'QUOTED'].includes(requestRows[0].status)) {
+                throw new Error('This request is no longer accepting quotes');
+            }
+            if (requestRows[0].target_technician_id &&
+                requestRows[0].target_technician_id !== technicianId) {
+                throw new Error('This request is no longer accepting quotes');
+            }
+            const [existingQuotes]: any = await connection.execute(
+                'SELECT id FROM quotes WHERE request_id = ? AND technician_id = ? LIMIT 1',
+                [requestId, technicianId]
+            );
+            if (existingQuotes.length > 0) {
+                throw new Error('You have already submitted a quote for this request');
+            }
+
+            creditUsage = await monetizationService.consumeQuoteCredit(technicianId, requestId, connection);
+
+            const query = `
+                INSERT INTO quotes (request_id, technician_id, labor_cost, material_cost, total, description, estimated_duration_hours, available_time)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `;
+
+            const [result]: any = await connection.execute(query, [
+                requestId,
+                technicianId,
+                laborCost,
+                materialCost,
+                total,
+                typeof data.description === 'string' && data.description.trim()
+                    ? data.description.trim()
+                    : null,
+                data.estimatedDurationHours || null,
+                data.availableTime || null
+            ]);
+            quoteId = result.insertId;
+
+            await connection.execute(
+                'UPDATE service_requests SET status = "QUOTED" WHERE id = ? AND status = "REQUESTED"',
+                [requestId]
+            );
+
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
 
         // Notify customer
         const [reqRows]: any = await pool.execute(
@@ -220,7 +243,7 @@ export class JobService {
             }
         }
 
-        return { id: result.insertId, total };
+        return { id: quoteId, total, ...creditUsage };
     }
 
     async acceptQuote(userId: number, quoteId: number) {
@@ -269,7 +292,9 @@ export class JobService {
         if (role === 'CUSTOMER') {
             const customerId = await this.getCustomerProfileId(userId);
             const [rows]: any = await pool.execute(
-                `SELECT j.*, tp.name AS technician_name, tp.phone AS technician_phone, q.total AS agreed_total
+                `SELECT j.*, tp.name AS technician_name, tp.phone AS technician_phone, q.total AS agreed_total,
+                        EXISTS(SELECT 1 FROM reviews r WHERE r.job_id = j.id AND r.reviewer_role = 'CUSTOMER') AS client_reviewed,
+                        EXISTS(SELECT 1 FROM reviews r WHERE r.job_id = j.id AND r.reviewer_role = 'TECHNICIAN') AS worker_reviewed
                  FROM jobs j
                  JOIN technician_profiles tp ON j.technician_id = tp.id
                  JOIN quotes q ON j.quote_id = q.id
@@ -289,7 +314,9 @@ export class JobService {
                         sc.name_en AS category_name_en,
                         cp.name AS customer_name, cp.phone AS customer_phone,
                         q.total AS agreed_total,
-                        (j.after_photo_key IS NOT NULL) AS after_photo_uploaded
+                        (j.after_photo_key IS NOT NULL) AS after_photo_uploaded,
+                        EXISTS(SELECT 1 FROM reviews r WHERE r.job_id = j.id AND r.reviewer_role = 'CUSTOMER') AS client_reviewed,
+                        EXISTS(SELECT 1 FROM reviews r WHERE r.job_id = j.id AND r.reviewer_role = 'TECHNICIAN') AS worker_reviewed
                  FROM jobs j
                  JOIN customer_profiles cp ON j.customer_id = cp.id
                  JOIN quotes q ON j.quote_id = q.id
@@ -369,6 +396,59 @@ export class JobService {
             [jobId, status, options.notes || null, userId]
         );
 
+        try {
+            const [partyRows]: any = await pool.execute(
+                `SELECT cp.user_id AS customer_user_id, tp.user_id AS technician_user_id
+                 FROM jobs j
+                 JOIN customer_profiles cp ON j.customer_id = cp.id
+                 JOIN technician_profiles tp ON j.technician_id = tp.id
+                 WHERE j.id = ?`,
+                [jobId]
+            );
+            if (partyRows.length > 0) {
+                const { customer_user_id: customerUserId, technician_user_id: technicianUserId } = partyRows[0];
+                const notificationMap: Record<string, { targetUserId: number; title: string; body: string }> = {
+                    TECHNICIAN_ON_THE_WAY: {
+                        targetUserId: customerUserId,
+                        title: 'Worker On The Way',
+                        body: `Your worker is on the way for Job #${jobId}.`
+                    },
+                    ARRIVED: {
+                        targetUserId: customerUserId,
+                        title: 'Worker Arrived',
+                        body: `Your worker has arrived for Job #${jobId}. Share your 4-digit start PIN to begin.`
+                    },
+                    IN_PROGRESS: {
+                        targetUserId: customerUserId,
+                        title: 'Work Started',
+                        body: `Work has started on Job #${jobId}.`
+                    },
+                    COMPLETED: {
+                        targetUserId: customerUserId,
+                        title: 'Job Completed',
+                        body: `Job #${jobId} was marked completed. Please confirm payment and leave a rating.`
+                    },
+                    CUSTOMER_CONFIRMED: {
+                        targetUserId: technicianUserId,
+                        title: 'Payment Confirmed',
+                        body: `The customer confirmed completion and payment for Job #${jobId}.`
+                    }
+                };
+                const notif = notificationMap[status];
+                if (notif) {
+                    await notificationService.sendNotification(
+                        notif.targetUserId,
+                        'IN_APP',
+                        `JOB_${status}`,
+                        notif.title,
+                        notif.body
+                    );
+                }
+            }
+        } catch (notificationError) {
+            console.warn('Job status updated, but notification failed:', notificationError);
+        }
+
         return { success: true, jobId, status };
     }
 
@@ -407,6 +487,24 @@ export class JobService {
         if (jobs.length === 0) throw new Error('Job not found');
         const job = jobs[0];
 
+        const isAuthorized = role === 'CUSTOMER'
+            ? job.customer_user_id === userId
+            : job.technician_user_id === userId;
+        if (!isAuthorized) {
+            throw new Error('Unauthorized');
+        }
+        if (!['COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'].includes(job.status)) {
+            throw new Error('Job must be completed before submitting a rating');
+        }
+
+        const [existingReviews]: any = await pool.execute(
+            `SELECT id FROM reviews WHERE job_id = ? AND reviewer_role = ? LIMIT 1`,
+            [jobId, role]
+        );
+        if (existingReviews.length > 0) {
+            throw new Error('You have already submitted a rating for this job');
+        }
+
         const targetUserId = role === 'CUSTOMER' ? job.technician_user_id : job.customer_user_id;
         // Hold 1-star or 2-star reviews in 24-hour admin quarantine queue
         const reviewStatus = data.rating <= 2 ? 'QUARANTINED' : 'PUBLISHED';
@@ -440,6 +538,13 @@ export class JobService {
                     [job.technician_id]
                 );
             }
+        } else if (role === 'TECHNICIAN' && reviewStatus === 'PUBLISHED') {
+            await pool.execute(
+                `UPDATE customer_profiles cp
+                 SET cp.rating = (SELECT COALESCE(AVG(r.rating), 5.00) FROM reviews r WHERE r.target_id = cp.user_id AND r.reviewer_role = 'TECHNICIAN' AND r.status = 'PUBLISHED')
+                 WHERE cp.id = ?`,
+                [job.customer_id]
+            );
         }
 
         return {

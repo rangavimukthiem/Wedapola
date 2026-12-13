@@ -207,6 +207,8 @@ class WorkerJobRecord {
   final DateTime? createdAt;
   final DateTime? startedAt;
   final bool afterPhotoUploaded;
+  final bool clientReviewed;
+  final bool workerReviewed;
 
   const WorkerJobRecord({
     required this.id,
@@ -225,12 +227,15 @@ class WorkerJobRecord {
     required this.createdAt,
     required this.startedAt,
     required this.afterPhotoUploaded,
+    this.clientReviewed = false,
+    this.workerReviewed = false,
   });
 
   bool get isCompleted =>
       const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
   bool get isCancelledOrDisputed =>
       const {'CANCELLED', 'DISPUTED'}.contains(status);
+  bool get isActive => !isCompleted && !isCancelledOrDisputed;
 
   JobStatus get jobStatus => jobStatusFromServer(status);
 
@@ -250,6 +255,8 @@ class WorkerJobRecord {
     baseQuoteTotal: agreedTotal,
     afterPhotoUploaded: afterPhotoUploaded,
     startedAt: startedAt,
+    clientReviewed: clientReviewed,
+    workerReviewed: workerReviewed,
   );
 
   static bool _jsonBool(dynamic value) =>
@@ -273,6 +280,8 @@ class WorkerJobRecord {
         createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
         startedAt: DateTime.tryParse(json['started_time']?.toString() ?? ''),
         afterPhotoUploaded: _jsonBool(json['after_photo_uploaded']),
+        clientReviewed: _jsonBool(json['client_reviewed']),
+        workerReviewed: _jsonBool(json['worker_reviewed']),
       );
 }
 
@@ -287,6 +296,8 @@ class CustomerJobRecord {
   final DateTime? createdAt;
   final DateTime? startedAt;
   final bool afterPhotoUploaded;
+  final bool clientReviewed;
+  final bool workerReviewed;
 
   const CustomerJobRecord({
     required this.id,
@@ -299,7 +310,15 @@ class CustomerJobRecord {
     this.createdAt,
     this.startedAt,
     this.afterPhotoUploaded = false,
+    this.clientReviewed = false,
+    this.workerReviewed = false,
   });
+
+  bool get isCompleted =>
+      const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
+  bool get isCancelledOrDisputed =>
+      const {'CANCELLED', 'DISPUTED'}.contains(status);
+  bool get isActive => !isCompleted && !isCancelledOrDisputed;
 
   JobStatus get jobStatus => jobStatusFromServer(status);
 
@@ -321,6 +340,8 @@ class CustomerJobRecord {
     baseQuoteTotal: agreedTotal,
     afterPhotoUploaded: afterPhotoUploaded,
     startedAt: startedAt,
+    clientReviewed: clientReviewed,
+    workerReviewed: workerReviewed,
     startDate: request?.startDate,
     endDate: request?.endDate,
   );
@@ -339,6 +360,8 @@ class CustomerJobRecord {
         afterPhotoUploaded:
             json['after_photo_key'] != null &&
             json['after_photo_key'].toString().isNotEmpty,
+        clientReviewed: WorkerJobRecord._jsonBool(json['client_reviewed']),
+        workerReviewed: WorkerJobRecord._jsonBool(json['worker_reviewed']),
       );
 }
 
@@ -375,6 +398,11 @@ class CustomerRequest {
 
   bool get canAcceptQuotes =>
       !isExpired && (status == 'REQUESTED' || status == 'QUOTED');
+  bool get isCompleted =>
+      const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
+  bool get isCancelledOrDisputed =>
+      isExpired || const {'CANCELLED', 'DISPUTED'}.contains(status);
+  bool get isActive => !isCompleted && !isCancelledOrDisputed;
 
   ActiveJob toActiveJob() => ActiveJob(
     id: id,

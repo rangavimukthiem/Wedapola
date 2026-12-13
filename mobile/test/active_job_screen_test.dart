@@ -128,6 +128,71 @@ void main() {
       'Great workmanship and clean finish.',
     );
     expect(find.text('Thank you! Review published.'), findsOneWidget);
+    expect(
+      find.text('Thank you! Your review has been submitted.'),
+      findsOneWidget,
+    );
+    expect(find.text('Submit Rating'), findsNothing);
+  });
+
+  testWidgets('worker can submit one-time rating after customer confirmation', (
+    tester,
+  ) async {
+    final requests = <(String path, dynamic data)>[];
+    final container = ProviderContainer(
+      overrides: [
+        activeJobProvider.overrideWith(_CompletedWorkerJobNotifier.new),
+        appModeProvider.overrideWith(_WorkerModeNotifier.new),
+        dioProvider.overrideWith((ref) {
+          final dio = Dio();
+          dio.interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                requests.add((options.path, options.data));
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    statusCode: 201,
+                    data: {
+                      'reviewId': 3,
+                      'status': 'PUBLISHED',
+                      'quarantined': false,
+                    },
+                  ),
+                );
+              },
+            ),
+          );
+          return dio;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ActiveJobScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rate Client (2-Way Feedback)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Submit Rating'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit Rating'));
+    await tester.pumpAndSettle();
+
+    expect(requests.single.$1, '/jobs/78/reviews');
+    expect(
+      find.text('Thank you! Your review has been submitted.'),
+      findsOneWidget,
+    );
+    expect(find.text('Submit Rating'), findsNothing);
   });
 
   testWidgets('worker in pendingPayment sees waiting message instead of confirm button', (
@@ -188,4 +253,27 @@ class _ClientModeNotifier extends AppModeNotifier {
 class _WorkerModeNotifier extends AppModeNotifier {
   @override
   AppModeState build() => const AppModeState(role: AppRole.worker);
+}
+
+class _CompletedWorkerJobNotifier extends ActiveJobNotifier {
+  @override
+  ActiveJob? build() => const ActiveJob(
+    id: 78,
+    categoryName: 'Electrical & Wiring',
+    description: 'Inspect breaker panel',
+    status: JobStatus.reviewed,
+    equipmentProvided: false,
+    nearHazard: false,
+    startPin: '5678',
+    clientName: 'Nimal',
+    clientPhone: '+94771112222',
+    locationLabel: 'Colombo 05',
+    latitude: 6.89,
+    longitude: 79.87,
+    workerName: 'Sunil',
+    workerPhone: '+94772223333',
+    baseQuoteTotal: 4200,
+    clientReviewed: true,
+    workerReviewed: false,
+  );
 }

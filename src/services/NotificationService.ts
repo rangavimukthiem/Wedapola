@@ -41,7 +41,10 @@ export class NotificationService {
 
     private async sendPushToUser(userId: number, title: string, body: string, data: Record<string, string>) {
         const firebaseMessaging = getFirebaseMessaging();
-        if (!firebaseMessaging) return false;
+        if (!firebaseMessaging) {
+            console.warn('FCM disabled: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY is missing.');
+            return false;
+        }
 
         const [rows]: any = await pool.execute(
             `SELECT wd.fcm_token
@@ -53,30 +56,41 @@ export class NotificationService {
         const tokens: string[] = rows.map((row: any) => row.fcm_token);
         if (tokens.length === 0) return false;
 
+        let anySuccess = false;
         for (let offset = 0; offset < tokens.length; offset += 500) {
             const batch = tokens.slice(offset, offset + 500);
             const response = await firebaseMessaging.sendEachForMulticast({
                 tokens: batch,
                 notification: { title, body },
                 data,
-                android: { priority: 'high' },
+                android: {
+                    priority: 'high',
+                    notification: {
+                        channelId: 'wedapola_notifications',
+                        sound: 'default',
+                    },
+                },
                 apns: { payload: { aps: { sound: 'default' } } },
             });
 
             for (let i = 0; i < response.responses.length; i++) {
                 const result = response.responses[i];
-                if (!result.success && (
-                    result.error?.code === 'messaging/registration-token-not-registered' ||
-                    result.error?.code === 'messaging/invalid-registration-token'
-                )) {
-                    await pool.execute('DELETE FROM worker_devices WHERE fcm_token = ?', [batch[i]]);
+                if (!result.success) {
+                    const code = result.error?.code;
+                    console.warn(`FCM send error for user ${userId}: ${code || result.error?.message}`);
+                    if (
+                        code === 'messaging/registration-token-not-registered' ||
+                        code === 'messaging/invalid-registration-token'
+                    ) {
+                        await pool.execute('DELETE FROM worker_devices WHERE fcm_token = ?', [batch[i]]);
+                    }
                 }
             }
 
-            if (response.successCount > 0) return true;
+            if (response.successCount > 0) anySuccess = true;
         }
 
-        return false;
+        return anySuccess;
     }
 
     async notifyNearbyWorkers(
@@ -99,6 +113,7 @@ export class NotificationService {
             } else {
                 const [rows]: any = await pool.execute(
                     `SELECT t.id, t.user_id, t.name, t.phone,
+                            (t.priority_alerts_until IS NOT NULL AND t.priority_alerts_until > NOW()) AS has_priority_alerts,
                             (6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(?)) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(?)) + sin(radians(?)) * sin(radians(t.latitude)))))) AS distance_km
                      FROM technician_profiles t
                      JOIN technician_services ts ON t.id = ts.technician_id
@@ -106,20 +121,36 @@ export class NotificationService {
                        AND t.is_available = TRUE
                        AND t.verification_status IN ('BASIC_VERIFIED', 'TRUSTED', 'PRO')
                      HAVING distance_km <= t.service_radius
-                     ORDER BY t.rating DESC, distance_km ASC
-                     LIMIT 20`,
+                     ORDER BY has_priority_alerts DESC, t.rating DESC, distance_km ASC
+                     LIMIT 30`,
                     [latitude, longitude, latitude, categoryId]
                 );
                 workers = rows;
             }
 
-            await Promise.all(workers.map((w) => this.sendNotification(
+            const priorityWorkers = workers.filter((w) => Boolean(Number(w.has_priority_alerts)));
+            const standardWorkers = workers.filter((w) => !Boolean(Number(w.has_priority_alerts)));
+
+            // Notify active Monthly Plan Priority Alert subscribers first.
+            if (priorityWorkers.length > 0) {
+                await Promise.all(priorityWorkers.map((w) => this.sendNotification(
+                    w.user_id,
+                    'IN_APP',
+                    'PRIORITY_JOB_LEAD',
+                    '⚡ Priority Job Alert • ප්‍රමුඛතා ඇණවුමක්!',
+                    `Priority early alert: Request #${requestId} is open in your area. Quote now before other technicians.`
+                )));
+            }
+
+            if (standardWorkers.length > 0) {
+                await Promise.all(standardWorkers.map((w) => this.sendNotification(
                     w.user_id,
                     'IN_APP',
                     'NEW_JOB_LEAD',
                     'New Job Nearby • අලුත් වැඩක්!',
                     `Request #${requestId} is available in your service area. Open Wedapola to submit a quote.`
                 )));
+            }
 
             return { notifiedCount: workers.length };
         } catch (err) {
@@ -140,6 +171,14 @@ export class NotificationService {
         await pool.execute(
             `UPDATE notifications SET is_read = TRUE WHERE id = ? AND user_id = ?`,
             [notificationId, userId]
+        );
+        return { success: true };
+    }
+
+    async markAllAsRead(userId: number) {
+        await pool.execute(
+            `UPDATE notifications SET is_read = TRUE WHERE user_id = ? AND is_read = FALSE`,
+            [userId]
         );
         return { success: true };
     }

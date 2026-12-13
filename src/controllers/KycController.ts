@@ -31,7 +31,15 @@ export class KycController {
                 `SELECT verification_status, kyc_rejection_reason, kyc_submitted_at, is_available,
                         nic_front_key IS NOT NULL AS has_nic_front,
                         nic_back_key IS NOT NULL AS has_nic_back,
-                        selfie_key IS NOT NULL AS has_selfie
+                        selfie_key IS NOT NULL AS has_selfie,
+                        quote_credits,
+                        (featured_until IS NOT NULL AND featured_until > NOW()) AS is_featured,
+                        featured_until,
+                        (subscription_expires_at IS NOT NULL AND subscription_expires_at > NOW()) AS has_active_subscription,
+                        subscription_plan_code,
+                        subscription_expires_at,
+                        subscription_quotes_remaining,
+                        (priority_alerts_until IS NOT NULL AND priority_alerts_until > NOW()) AS has_priority_alerts
                  FROM technician_profiles WHERE user_id = ? LIMIT 1`,
                 [req.user!.userId]
             );
@@ -310,6 +318,15 @@ export class KycController {
             res.status(200).json({ success: true });
         } catch (error: any) {
             res.status(500).json({ error: 'Failed to mark notification read' });
+        }
+    }
+
+    async markAllNotificationsRead(req: AuthRequest, res: Response): Promise<void> {
+        try {
+            await notificationService.markAllAsRead(req.user!.userId);
+            res.status(200).json({ success: true });
+        } catch (error: any) {
+            res.status(500).json({ error: 'Failed to mark notifications read' });
         }
     }
 }

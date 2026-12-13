@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/auto_refresh.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../worker/presentation/worker_home_screen.dart';
@@ -85,19 +86,97 @@ class _FindJobsGateState extends ConsumerState<FindJobsGate> {
   }
 }
 
-class VerificationPendingScreen extends StatelessWidget {
+class VerificationPendingScreen extends ConsumerStatefulWidget {
   const VerificationPendingScreen({super.key});
+
+  @override
+  ConsumerState<VerificationPendingScreen> createState() =>
+      _VerificationPendingScreenState();
+}
+
+class _VerificationPendingScreenState
+    extends ConsumerState<VerificationPendingScreen> {
+  late final AutoRefreshController _autoRefresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoRefresh = AutoRefreshController(
+      interval: const Duration(seconds: 15),
+      shouldRefresh: () => mounted,
+      onRefresh: _checkKycStatus,
+    )..start();
+  }
+
+  @override
+  void dispose() {
+    _autoRefresh.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkKycStatus() async {
+    try {
+      final response = await ref.read(dioProvider).get('/kyc/status');
+      final status = response.data is Map
+          ? response.data['verification_status']?.toString()
+          : null;
+      if (!mounted || status == null) return;
+      await ref.read(appModeProvider.notifier).setWorkerKycStatus(status);
+      if (!mounted) return;
+      if (const {'BASIC_VERIFIED', 'TRUSTED', 'PRO'}.contains(status)) {
+        context.go('/find-jobs');
+      } else if (status == 'REJECTED') {
+        context.go('/worker-kyc');
+      }
+    } catch (_) {
+      // Keep showing the pending screen while offline.
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Verification in progress')),
-    body: Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.hourglass_top_rounded, size: 64, color: Color(0xFFE18B22)),
-      const SizedBox(height: 18),
-      Text('Your details are under review', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-      const SizedBox(height: 10),
-      const Text('We’ll unlock nearby job requests once your identity is approved. You can return to the home screen while we review your submission.', textAlign: TextAlign.center),
-      const SizedBox(height: 22),
-      FilledButton(onPressed: () => context.go('/'), child: const Text('Back to home')),
-    ]))),
+    appBar: AppBar(
+      title: const Text('Verification in progress'),
+      actions: [
+        IconButton(
+          tooltip: 'Check status',
+          onPressed: _checkKycStatus,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
+    ),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.hourglass_top_rounded,
+              size: 64,
+              color: Color(0xFFE18B22),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Your details are under review',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'We’ll unlock nearby job requests once your identity is approved. You can return to the home screen while we review your submission.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 22),
+            FilledButton(
+              onPressed: () => context.go('/'),
+              child: const Text('Back to home'),
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 }

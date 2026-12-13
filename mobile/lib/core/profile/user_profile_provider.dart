@@ -11,6 +11,11 @@ class UserProfile {
     this.longitude,
     this.workerKycStatus,
     this.workerKycRejectionReason,
+    this.customerRating,
+    this.customerTotalReviews = 0,
+    this.workerRating,
+    this.workerTotalReviews = 0,
+    this.workerCompletedJobs = 0,
   });
 
   final String name;
@@ -21,6 +26,11 @@ class UserProfile {
   final double? longitude;
   final String? workerKycStatus;
   final String? workerKycRejectionReason;
+  final double? customerRating;
+  final int customerTotalReviews;
+  final double? workerRating;
+  final int workerTotalReviews;
+  final int workerCompletedJobs;
 }
 
 final userProfileProvider = FutureProvider<UserProfile>((ref) async {
@@ -44,5 +54,15 @@ final userProfileProvider = FutureProvider<UserProfile>((ref) async {
     longitude: double.tryParse('${profile['longitude'] ?? ''}'),
     workerKycStatus: workerProfile?['verification_status']?.toString(),
     workerKycRejectionReason: workerProfile?['kyc_rejection_reason']?.toString(),
+    customerRating: double.tryParse('${profile['rating'] ?? ''}'),
+    customerTotalReviews:
+        int.tryParse('${profile['total_reviews'] ?? 0}') ?? 0,
+    workerRating: workerProfile == null
+        ? null
+        : double.tryParse('${workerProfile['rating'] ?? ''}'),
+    workerTotalReviews:
+        int.tryParse('${workerProfile?['total_reviews'] ?? 0}') ?? 0,
+    workerCompletedJobs:
+        int.tryParse('${workerProfile?['completed_jobs_count'] ?? 0}') ?? 0,
   );
 });

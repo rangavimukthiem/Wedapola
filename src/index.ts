@@ -10,6 +10,7 @@ import technicianRoutes from './routes/technicians';
 import jobRoutes from './routes/jobs';
 import adminRoutes from './routes/admin';
 import kycRoutes from './routes/kyc';
+import monetizationRoutes from './routes/monetization';
 
 dotenv.config();
 
@@ -30,6 +31,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/technicians', technicianRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/kyc', kycRoutes);
+app.use('/api/monetization', monetizationRoutes);
 app.use('/api', jobRoutes);
 
 // Storage route

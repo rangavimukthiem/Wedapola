@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../network/api_client.dart';
 import '../network/api_error.dart';
+import '../utils/auto_refresh.dart';
 import '../utils/date_format.dart';
 
 class AppNotification {
@@ -50,11 +51,39 @@ final notificationsProvider = FutureProvider<List<AppNotification>>(
   retry: (_, _) => null,
 );
 
-class NotificationsBellButton extends ConsumerWidget {
+class NotificationsBellButton extends ConsumerStatefulWidget {
   const NotificationsBellButton({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationsBellButton> createState() =>
+      _NotificationsBellButtonState();
+}
+
+class _NotificationsBellButtonState
+    extends ConsumerState<NotificationsBellButton> {
+  late final AutoRefreshController _autoRefresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoRefresh = AutoRefreshController(
+      interval: const Duration(seconds: 20),
+      shouldRefresh: () =>
+          mounted && ref.read(authStateProvider) is AuthAuthenticated,
+      onRefresh: () async {
+        ref.invalidate(notificationsProvider);
+      },
+    )..start();
+  }
+
+  @override
+  void dispose() {
+    _autoRefresh.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isAuthenticated = ref.watch(authStateProvider) is AuthAuthenticated;
     if (!isAuthenticated) return const SizedBox.shrink();
 
@@ -86,10 +115,18 @@ class NotificationsBellButton extends ConsumerWidget {
   }
 }
 
-class _NotificationsSheet extends ConsumerWidget {
+class _NotificationsSheet extends ConsumerStatefulWidget {
   const _NotificationsSheet();
 
-  Future<void> _markAsRead(WidgetRef ref, AppNotification item) async {
+  @override
+  ConsumerState<_NotificationsSheet> createState() =>
+      _NotificationsSheetState();
+}
+
+class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
+  bool _markingAll = false;
+
+  Future<void> _markAsRead(AppNotification item) async {
     if (item.isRead) return;
     try {
       await ref.read(dioProvider).patch('/kyc/notifications/${item.id}/read');
@@ -99,9 +136,38 @@ class _NotificationsSheet extends ConsumerWidget {
     }
   }
 
+  Future<void> _markAllAsRead() async {
+    if (_markingAll) return;
+    setState(() => _markingAll = true);
+    try {
+      await ref.read(dioProvider).patch('/kyc/notifications/read-all');
+      ref.invalidate(notificationsProvider);
+    } catch (_) {
+      // Ignore transient mark-all-read failures.
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
+    }
+  }
+
+  IconData _iconForType(String type, bool isRead) {
+    if (type == 'NEW_JOB_LEAD') return Icons.radar_rounded;
+    if (type == 'QUOTE_RECEIVED' || type == 'QUOTE_ACCEPTED') {
+      return Icons.request_quote_outlined;
+    }
+    if (type.startsWith('JOB_')) return Icons.engineering_outlined;
+    return isRead
+        ? Icons.notifications_none_rounded
+        : Icons.notifications_active_rounded;
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final notificationsAsync = ref.watch(notificationsProvider);
+    final hasUnread = notificationsAsync.maybeWhen(
+      data: (items) => items.any((item) => !item.isRead),
+      orElse: () => false,
+    );
+
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.6,
@@ -112,14 +178,20 @@ class _NotificationsSheet extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Notifications',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    'Notifications',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
+                if (hasUnread)
+                  TextButton(
+                    onPressed: _markingAll ? null : _markAllAsRead,
+                    child: Text(_markingAll ? 'Marking...' : 'Mark all read'),
+                  ),
                 IconButton(
                   tooltip: 'Refresh notifications',
                   onPressed: () => ref.invalidate(notificationsProvider),
@@ -190,9 +262,7 @@ class _NotificationsSheet extends ConsumerWidget {
                             ).colorScheme.primaryContainer.withValues(alpha: 0.35),
                       child: ListTile(
                         leading: Icon(
-                          item.isRead
-                              ? Icons.notifications_none_rounded
-                              : Icons.notifications_active_rounded,
+                          _iconForType(item.type, item.isRead),
                           color: item.isRead
                               ? Colors.grey
                               : Theme.of(context).colorScheme.primary,
@@ -219,7 +289,7 @@ class _NotificationsSheet extends ConsumerWidget {
                               ),
                           ],
                         ),
-                        onTap: () => _markAsRead(ref, item),
+                        onTap: () => _markAsRead(item),
                       ),
                     );
                   },

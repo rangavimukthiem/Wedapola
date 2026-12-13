@@ -1,6 +1,7 @@
 import pool from '../config/db';
 import jwt from 'jsonwebtoken';
 import { storageService } from './storage/StorageService';
+import { monetizationService } from './MonetizationService';
 
 export class AdminService {
     async authenticate(username: string, pass: string) {
@@ -243,14 +244,29 @@ export class AdminService {
         }
 
         const status = decision === 'approve' ? 'BASIC_VERIFIED' : 'REJECTED';
-        const [result]: any = await pool.execute(
-            `UPDATE technician_profiles
-             SET verification_status = ?, kyc_rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ? AND verification_status = 'PENDING' AND kyc_submitted_at IS NOT NULL`,
-            [status, decision === 'reject' ? reason!.trim() : null, technicianId]
-        );
-        if (result.affectedRows !== 1) throw new Error('KYC application has already been reviewed');
-        return { success: true, status };
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            const [result]: any = await connection.execute(
+                `UPDATE technician_profiles
+                 SET verification_status = ?, kyc_rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND verification_status = 'PENDING' AND kyc_submitted_at IS NOT NULL`,
+                [status, decision === 'reject' ? reason!.trim() : null, technicianId]
+            );
+            if (result.affectedRows !== 1) throw new Error('KYC application has already been reviewed');
+            let starterCredits = 0;
+            if (decision === 'approve') {
+                const grant = await monetizationService.grantStarterCreditsIfEligible(technicianId, connection);
+                starterCredits = grant.creditsAdded;
+            }
+            await connection.commit();
+            return { success: true, status, starterCreditsAdded: starterCredits };
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
     }
 
     async updateTechnicianStatus(id: number, status: string) {
@@ -290,7 +306,12 @@ export class AdminService {
             `UPDATE technician_profiles SET verification_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
             [status, id]
         );
-        return { success: true, message: `Technician status updated to ${status}` };
+        let starterCreditsAdded = 0;
+        if (['BASIC_VERIFIED', 'TRUSTED', 'PRO'].includes(status)) {
+            const grant = await monetizationService.grantStarterCreditsIfEligible(id);
+            starterCreditsAdded = grant.creditsAdded;
+        }
+        return { success: true, message: `Technician status updated to ${status}`, starterCreditsAdded };
     }
 
     async createTechnician(data: {

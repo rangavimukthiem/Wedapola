@@ -227,6 +227,16 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
             row['after_photo_uploaded']?.toString() == '1' ||
             (row['after_photo_key'] != null &&
                 row['after_photo_key'].toString().isNotEmpty),
+        clientReviewed: row['client_reviewed'] == null
+            ? current.clientReviewed
+            : (row['client_reviewed'] == true ||
+                  row['client_reviewed'] == 1 ||
+                  row['client_reviewed']?.toString() == '1'),
+        workerReviewed: row['worker_reviewed'] == null
+            ? current.workerReviewed
+            : (row['worker_reviewed'] == true ||
+                  row['worker_reviewed'] == 1 ||
+                  row['worker_reviewed']?.toString() == '1'),
       );
       state = updated;
       if (!_loadedWorkerJobRecord) await _saveToCache(updated);
@@ -457,16 +467,34 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
   }) async {
     final job = state;
     if (job == null) throw StateError('There is no active job to review.');
+    if ((isClient && job.clientReviewed) || (!isClient && job.workerReviewed)) {
+      throw StateError('You have already submitted a rating for this job.');
+    }
+
     final trimmedComment = comment?.trim();
-    final response = await ref.read(dioProvider).post(
-      '/jobs/${job.id}/reviews',
-      data: {
-        'rating': rating,
-        'behaviorTags': behaviorTags,
-        if (trimmedComment != null && trimmedComment.isNotEmpty)
-          'comment': trimmedComment,
-      },
-    );
+    late final Response<dynamic> response;
+    try {
+      response = await ref.read(dioProvider).post(
+        '/jobs/${job.id}/reviews',
+        data: {
+          'rating': rating,
+          'behaviorTags': behaviorTags,
+          if (trimmedComment != null && trimmedComment.isNotEmpty)
+            'comment': trimmedComment,
+        },
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 409) {
+        final synced = job.copyWith(
+          clientReviewed: isClient ? true : job.clientReviewed,
+          workerReviewed: !isClient ? true : job.workerReviewed,
+          status: isClient ? JobStatus.reviewed : job.status,
+        );
+        state = synced;
+        if (!_loadedWorkerJobRecord) await _saveToCache(synced);
+      }
+      rethrow;
+    }
     final responseData = response.data;
     final reviewStatus = responseData is Map
         ? responseData['status']?.toString() ?? 'PUBLISHED'

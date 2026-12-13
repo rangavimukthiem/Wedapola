@@ -198,13 +198,14 @@ export class TechnicianService {
             }
 
             let distanceSelect = "NULL AS distance";
-            let distanceOrderBy = "t.rating DESC, t.completed_jobs_count DESC";
+            let distanceOrderBy = "is_featured DESC, t.rating DESC, t.completed_jobs_count DESC";
             let havingClause = "";
 
             if (latitude !== undefined && longitude !== undefined && !isNaN(latitude) && !isNaN(longitude)) {
                 distanceSelect = `(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(${latitude})) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(${longitude})) + sin(radians(${latitude})) * sin(radians(t.latitude)))))) AS distance`;
                 havingClause = `HAVING distance <= ${maxDistanceKm}`;
-                distanceOrderBy = "distance ASC, t.rating DESC";
+                // Featured placement promotes verified workers already matching customer filters & radius.
+                distanceOrderBy = "is_featured DESC, distance ASC, t.rating DESC, t.completed_jobs_count DESC";
             }
 
             const query = `
@@ -212,6 +213,9 @@ export class TechnicianService {
                     t.id, t.user_id, t.name, t.avatar_url, t.bio, t.rating, t.total_reviews,
                     t.completed_jobs_count, t.verification_status, t.latitude, t.longitude, 
                     t.service_radius, t.is_available,
+                    (MAX(t.featured_until) IS NOT NULL AND MAX(t.featured_until) > NOW()) AS is_featured,
+                    MAX(t.featured_until) AS featured_until,
+                    (MAX(t.subscription_expires_at) IS NOT NULL AND MAX(t.subscription_expires_at) > NOW()) AS is_subscribed,
                     ${distanceSelect},
                     COALESCE(
                         JSON_ARRAYAGG(
@@ -231,6 +235,8 @@ export class TechnicianService {
             if (rows && rows.length > 0) {
                 return rows.map((row: any) => ({
                     ...row,
+                    is_featured: Boolean(Number(row.is_featured)),
+                    is_subscribed: Boolean(Number(row.is_subscribed)),
                     distance: row.distance !== null ? Math.round(row.distance * 10) / 10 : null,
                     categories: typeof row.categories === 'string' ? JSON.parse(row.categories) : row.categories
                 }));

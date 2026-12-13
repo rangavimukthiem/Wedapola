@@ -194,5 +194,37 @@ void main() {
     expect(reviewCall.$2, '/jobs/88/reviews');
     expect((reviewCall.$3 as Map)['rating'], 2);
     expect((reviewCall.$3 as Map)['comment'], 'Arrived late');
+
+    await expectLater(
+      notifier.submitReview(isClient: true, rating: 5),
+      throwsA(isA<StateError>()),
+    );
+    expect(
+      recordedCalls.where((call) => call.$2 == '/jobs/88/reviews').length,
+      1,
+    );
+  });
+
+  test('WorkerJobRecord and CustomerJobRecord parse one-time review flags', () {
+    final workerRecord = WorkerJobRecord.fromJson({
+      'id': 10,
+      'request_id': 3,
+      'status': 'CUSTOMER_CONFIRMED',
+      'client_reviewed': 1,
+      'worker_reviewed': 0,
+    });
+    expect(workerRecord.clientReviewed, isTrue);
+    expect(workerRecord.workerReviewed, isFalse);
+
+    final customerRecord = CustomerJobRecord.fromJson({
+      'id': 10,
+      'request_id': 3,
+      'status': 'REVIEWED',
+      'start_pin': '1234',
+      'client_reviewed': 1,
+      'worker_reviewed': 1,
+    });
+    expect(customerRecord.clientReviewed, isTrue);
+    expect(customerRecord.workerReviewed, isTrue);
   });
 }

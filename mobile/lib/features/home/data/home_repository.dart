@@ -37,6 +37,8 @@ class TechnicianItem {
   final int completedJobsCount;
   final double? distance;
   final List<String> categoryNames;
+  final bool isFeatured;
+  final bool isSubscribed;
 
   const TechnicianItem({
     required this.id,
@@ -50,6 +52,8 @@ class TechnicianItem {
     required this.completedJobsCount,
     this.distance,
     required this.categoryNames,
+    this.isFeatured = false,
+    this.isSubscribed = false,
   });
 
   factory TechnicianItem.fromJson(Map<String, dynamic> json) {
@@ -81,6 +85,14 @@ class TechnicianItem {
           ? double.tryParse('${json['distance']}')
           : null,
       categoryNames: catNames,
+      isFeatured:
+          json['is_featured'] == true ||
+          json['is_featured'] == 1 ||
+          json['is_featured']?.toString() == '1',
+      isSubscribed:
+          json['is_subscribed'] == true ||
+          json['is_subscribed'] == 1 ||
+          json['is_subscribed']?.toString() == '1',
     );
   }
 }
