@@ -51,6 +51,8 @@ Wedapola/
 │   │       ├── jobs/                  # PostJobScreen, ActiveJobScreen, job models/providers
 │   │       └── worker/                # WorkerHomeScreen, WorkerKycScreen, KYC upload service
 │   └── test/                          # Unit & widget test suite (39 tests)
+│   │       └── worker/                # WorkerHomeScreen, WorkerKycScreen, KYC upload service, Monetization plans
+│   └── test/                          # Unit & widget test suite (42 tests)
 ├── public/                            # Static landing, customer portal, admin UI
 ├── scripts/migrate.js                 # Database schema migration runner
 └── src/                               # Express API (routes, controllers, services, middleware)
@@ -80,6 +82,7 @@ Wedapola/
 - `AuthProfileSetupRequired` → `/profile-setup`
 - Unauthenticated (`AuthUnauthenticated`, `AuthInitial`, `AuthError`, etc.) → `/login`
 - `AuthAuthenticated` → `/` (`HomeHubScreen`), with sub-routes `/find-workers`, `/find-jobs` (`FindJobsGate`), `/verification-pending`, `/post-job`, `/active-job`, `/worker-kyc`.
+- `AuthAuthenticated` → `/` (`HomeHubScreen`), with sub-routes `/find-workers`, `/find-jobs` (`FindJobsGate`), `/verification-pending`, `/post-job`, `/active-job`, `/worker-kyc`, `/worker-plans`.
 
 ### Key Screens & Features
 - **Explore & Worker Discovery** ([customer_home_screen.dart](mobile/lib/features/home/presentation/customer_home_screen.dart)):
@@ -128,15 +131,20 @@ Base URL: `/api` (configurable in Flutter via `--dart-define=API_BASE_URL=...`, 
 | `POST` | `/api/users/me/avatar` | JWT | Upload JPEG/PNG/WebP avatar (`5 MB` limit, signature-validated) |
 
 ### KYC & Notifications (`/api/kyc`)
+### KYC, Notifications & Worker Monetization (`/api/kyc`, `/api/monetization`)
 | Method | Endpoint | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/kyc/status` | JWT | Fetch `verification_status`, `kyc_rejection_reason`, `is_available`, and doc flags |
+| `GET` | `/api/kyc/status` | JWT | Fetch `verification_status`, `kyc_rejection_reason`, `is_available`, doc flags, and monetization summary |
 | `POST` | `/api/kyc/upload` | JWT | Upload private KYC document (`nic_front`, `nic_back`, `selfie`, etc., `10 MB` limit) |
 | `PUT` | `/api/kyc/details` | JWT | Submit NIC, skills, bio, qualifications, HTTPS references, radius (`5–50 km`), guarantor |
 | `POST` | `/api/kyc/fcm-token` | JWT | Register or update device FCM token (`worker_devices`) |
 | `GET` | `/api/kyc/notifications` | JWT | Fetch latest 50 notifications for current user |
 | `PATCH` | `/api/kyc/notifications/read-all` | JWT | Mark all unread notifications as read |
 | `PATCH` | `/api/kyc/notifications/:id/read` | JWT | Mark a single notification as read |
+| `GET` | `/api/monetization/plans` | JWT | List active credit bundles, visibility boosts, and monthly plans |
+| `GET` | `/api/monetization/wallet` | JWT | Fetch worker quote credits, boost/subscription status, and recent transactions |
+| `POST` | `/api/monetization/purchase` | JWT | Purchase a credit bundle, featured boost, or monthly subscription (`LANKA_QR`, `CARD`, `BANK_TRANSFER`) |
 
 ### Requests, Quotes, Jobs & Reviews (`/api`)
 | Method | Endpoint | Role Context | Purpose |
@@ -212,6 +220,8 @@ REQUESTED ─▶ QUOTED ─▶ ACCEPTED ─▶ TECHNICIAN_ON_THE_WAY ─▶ ARRI
 | `reviews` | 2-way ratings (`CUSTOMER` / `TECHNICIAN`), `behavior_tags` JSON, `comment`, `status` (`PUBLISHED`, `QUARANTINED`, `DISPUTED`) |
 | `storage_files` | File metadata (`storage_provider`, `storage_key`, `visibility`) |
 | `notifications` | Persisted user notifications (`PUSH`, `IN_APP`, `is_read`) |
+| `monetization_plans` | Worker credit bundles, featured search boosts, and monthly subscription plans |
+| `monetization_transactions` | Starter credit grants, purchases, quote credit deductions, and admin adjustments |
 
 ---
 

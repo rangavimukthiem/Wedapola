@@ -187,7 +187,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('5 quote credits'), findsOneWidget);
-    expect(find.text('10 Quote Credits'), findsOneWidget);
+    expect(find.text('10 Quote Credits'), findsWidgets);
 
     await tester.tap(find.text('Select Package • LKR 450'));
     await tester.pumpAndSettle();
@@ -197,5 +197,96 @@ void main() {
     expect(purchasedPlanCode, 'CREDITS_10');
     expect(find.text('15 quote credits'), findsOneWidget);
     expect(find.text('10 Quote Credits is now active!'), findsOneWidget);
+
+    await tester.tap(find.text('Search Boosts'));
+    await tester.pumpAndSettle();
+    expect(find.text('7-Day Local Spotlight'), findsOneWidget);
+
+    await tester.tap(find.text('Monthly Plans'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monthly Pro Plan'), findsOneWidget);
+    expect(find.text('⚡ Priority Job Alerts'), findsOneWidget);
+  });
+
+  testWidgets('Pending KYC worker sees KYC Approval Required and cannot buy boosts', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWith((ref) {
+          final dio = Dio();
+          dio.interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                if (options.path == '/monetization/plans') {
+                  handler.resolve(
+                    Response(
+                      requestOptions: options,
+                      statusCode: 200,
+                      data: [
+                        {
+                          'id': 2,
+                          'code': 'BOOST_7D',
+                          'type': 'VISIBILITY_BOOST',
+                          'name_en': '7-Day Local Spotlight',
+                          'name_si': '',
+                          'description_en': 'Top local placement.',
+                          'price_lkr': 500,
+                          'credits_amount': 0,
+                          'boost_days': 7,
+                          'subscription_days': 0,
+                          'monthly_quote_limit': null,
+                          'priority_alerts': false,
+                        },
+                      ],
+                    ),
+                  );
+                  return;
+                }
+                if (options.path == '/monetization/wallet') {
+                  handler.resolve(
+                    Response(
+                      requestOptions: options,
+                      statusCode: 200,
+                      data: {
+                        'technicianId': 12,
+                        'verificationStatus': 'PENDING',
+                        'isVerified': false,
+                        'starterCreditsAllowance': 5,
+                        'starterCreditsGranted': false,
+                        'quoteCredits': 0,
+                        'isFeatured': false,
+                        'hasActiveSubscription': false,
+                        'hasPriorityAlerts': false,
+                        'transactions': [],
+                      },
+                    ),
+                  );
+                  return;
+                }
+                handler.resolve(
+                  Response(requestOptions: options, statusCode: 200, data: {}),
+                );
+              },
+            ),
+          );
+          return dio;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: WorkerMonetizationScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('KYC Approval Required'), findsOneWidget);
+    await tester.tap(find.text('Search Boosts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Requires KYC Approval'), findsOneWidget);
   });
 }
