@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../data/job_models.dart';
 import '../providers/active_job_provider.dart';
@@ -212,14 +211,6 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
             tooltip: 'Back to home',
             onPressed: () => context.go('/'),
             icon: const Icon(Icons.home_rounded),
-          ),
-          TextButton.icon(
-            onPressed: () => showRoleSwitchAction(context, ref),
-            icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-            label: Text(
-              isWorker ? 'Find a service' : 'Offer services',
-              style: const TextStyle(color: Colors.white, fontSize: 12),
-            ),
           ),
         ],
       ),

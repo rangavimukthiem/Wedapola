@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/account_tab.dart';
-import '../../../core/widgets/role_switch_action.dart';
 import '../../../core/profile/user_profile_provider.dart';
-import '../../auth/providers/app_mode_provider.dart';
 import '../../jobs/data/job_models.dart';
 import '../../jobs/providers/active_job_provider.dart';
 import '../data/home_repository.dart';
@@ -38,7 +36,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     final customerRequestsAsync = _selectedTabIndex == 1
         ? ref.watch(customerRequestsProvider)
         : null;
-    final mode = ref.watch(appModeProvider);
 
     return Scaffold(
       floatingActionButton: _selectedTabIndex == 0
@@ -54,7 +51,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           children: [
             Text(
               'Wedapola',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 22),
             ),
             Text(
               'වැඩකට කෙනෙක් • කෙනෙකුට වැඩක්',
@@ -64,20 +61,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         ),
         centerTitle: false,
         actions: [
-          PopupMenuButton<AppLanguage>(
-            tooltip: 'Language',
-            icon: const Icon(Icons.translate_rounded),
-            initialValue: mode.language,
-            onSelected: (lang) =>
-                ref.read(appModeProvider.notifier).setLanguage(lang),
-            itemBuilder: (_) => AppLanguage.values
-                .map((l) => PopupMenuItem(value: l, child: Text(l.label)))
-                .toList(),
-          ),
-          TextButton.icon(
-            onPressed: () => showRoleSwitchAction(context, ref),
-            icon: const Icon(Icons.handyman_outlined),
-            label: const Text('Offer services', style: TextStyle(fontSize: 12)),
+          IconButton(
+            tooltip: 'Home',
+            onPressed: () => context.go('/'),
+            icon: const Icon(Icons.home_rounded),
           ),
         ],
       ),

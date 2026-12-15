@@ -23,13 +23,13 @@ final selectedCategoryProvider = NotifierProvider<SelectedCategoryNotifier, int?
 final searchQueryProvider = NotifierProvider<SearchQueryNotifier, String>(SearchQueryNotifier.new);
 
 final categoriesProvider = FutureProvider<List<ServiceCategory>>((ref) async {
-  return ref.watch(homeRepositoryProvider).getCategories();
+  return ref.read(homeRepositoryProvider).getCategories();
 });
 
 final availableTechniciansProvider = FutureProvider<List<TechnicianItem>>((ref) async {
   final categoryId = ref.watch(selectedCategoryProvider);
   final search = ref.watch(searchQueryProvider);
-  return ref.watch(homeRepositoryProvider).getAvailableTechnicians(
+  return ref.read(homeRepositoryProvider).getAvailableTechnicians(
         categoryId: categoryId,
         search: search,
       );

@@ -7,7 +7,6 @@ import '../../../core/network/api_client.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/widgets/account_tab.dart';
-import '../../../core/widgets/role_switch_action.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../jobs/data/job_models.dart';
@@ -154,7 +153,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           children: [
             Text(
               'Wedapola Worker',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 22),
             ),
             Text(
               'Find jobs and track your work',
@@ -163,10 +162,10 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           ],
         ),
         actions: [
-          TextButton.icon(
-            onPressed: () => showRoleSwitchAction(context, ref),
-            icon: const Icon(Icons.search_rounded),
-            label: const Text('Find a service', style: TextStyle(fontSize: 12)),
+          IconButton(
+            tooltip: 'Home',
+            onPressed: () => context.go('/'),
+            icon: const Icon(Icons.home_rounded),
           ),
         ],
       ),
