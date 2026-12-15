@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/ads/ad_banner_slot.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/location/location_service.dart';
@@ -140,6 +141,7 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
   Widget build(BuildContext context) {
     final mode = ref.watch(appModeProvider);
     final leads = ref.watch(workerLeadsProvider);
+    final workerWallet = ref.watch(workerWalletProvider).asData?.value;
     final kycApproved = const {
       'BASIC_VERIFIED',
       'TRUSTED',
@@ -414,27 +416,36 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
           : _selectedTabIndex == 1
           ? _buildWorkerActiveJobTab(ref.watch(activeJobProvider))
           : const AccountTab(),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedTabIndex,
-        onDestinationSelected: (index) {
-          setState(() => _selectedTabIndex = index);
-          if (index == 1) ref.invalidate(workerJobsProvider);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.radar_outlined),
-            selectedIcon: Icon(Icons.radar_rounded),
-            label: 'Job radar',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.work_outline_rounded),
-            selectedIcon: Icon(Icons.work_rounded),
-            label: 'My jobs',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Account',
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_selectedTabIndex == 0 &&
+              workerWallet != null &&
+              !workerWallet.hasActiveSubscription)
+            const AdBannerSlot(),
+          NavigationBar(
+            selectedIndex: _selectedTabIndex,
+            onDestinationSelected: (index) {
+              setState(() => _selectedTabIndex = index);
+              if (index == 1) ref.invalidate(workerJobsProvider);
+            },
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.radar_outlined),
+                selectedIcon: Icon(Icons.radar_rounded),
+                label: 'Job radar',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.work_outline_rounded),
+                selectedIcon: Icon(Icons.work_rounded),
+                label: 'My jobs',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.person_outline_rounded),
+                selectedIcon: Icon(Icons.person_rounded),
+                label: 'Account',
+              ),
+            ],
           ),
         ],
       ),
