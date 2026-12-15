@@ -37,6 +37,8 @@ class TechnicianItem {
   final int completedJobsCount;
   final double? distance;
   final List<String> categoryNames;
+  final bool isFeatured;
+  final bool isSubscribed;
 
   const TechnicianItem({
     required this.id,
@@ -50,6 +52,8 @@ class TechnicianItem {
     required this.completedJobsCount,
     this.distance,
     required this.categoryNames,
+    this.isFeatured = false,
+    this.isSubscribed = false,
   });
 
   factory TechnicianItem.fromJson(Map<String, dynamic> json) {
@@ -81,6 +85,14 @@ class TechnicianItem {
           ? double.tryParse('${json['distance']}')
           : null,
       categoryNames: catNames,
+      isFeatured:
+          json['is_featured'] == true ||
+          json['is_featured'] == 1 ||
+          json['is_featured']?.toString() == '1',
+      isSubscribed:
+          json['is_subscribed'] == true ||
+          json['is_subscribed'] == 1 ||
+          json['is_subscribed']?.toString() == '1',
     );
   }
 }
@@ -92,45 +104,6 @@ final homeRepositoryProvider = Provider(
 class HomeRepository {
   final Dio _dio;
   HomeRepository(this._dio);
-
-  // static const List<TechnicianItem> _fallbackTechnicians = [
-  //   TechnicianItem(
-  //     id: 1,
-  //     name: 'Sunil Wickramasinghe',
-  //     phone: '+94771234567',
-  //     bio: 'Certified Master Electrician with 14+ years experience. Panel boards, short-circuit diagnostics, solar inverter wiring.',
-  //     verificationStatus: 'PRO',
-  //     rating: 4.95,
-  //     totalReviews: 64,
-  //     completedJobsCount: 82,
-  //     distance: 1.8,
-  //     categoryNames: ['Electrical & Wiring', 'AC & Refrigeration'],
-  //   ),
-  //   TechnicianItem(
-  //     id: 2,
-  //     name: 'Kusal Perera',
-  //     phone: '+94719876543',
-  //     bio: 'Expert plumbing contractor. Leak detection, bathroom fittings, water pump & overhead tank repairs.',
-  //     verificationStatus: 'TRUSTED',
-  //     rating: 4.88,
-  //     totalReviews: 42,
-  //     completedJobsCount: 55,
-  //     distance: 3.2,
-  //     categoryNames: ['Plumbing & Water Systems'],
-  //   ),
-  //   TechnicianItem(
-  //     id: 3,
-  //     name: 'Nuwan Bandara',
-  //     phone: '+94765432109',
-  //     bio: 'Tree cutting, coconut harvesting, garden landscaping & grass clearing with safety equipment.',
-  //     verificationStatus: 'PRO',
-  //     rating: 4.92,
-  //     totalReviews: 37,
-  //     completedJobsCount: 49,
-  //     distance: 4.5,
-  //     categoryNames: ['Tree Pruning & Felling'],
-  //   ),
-  // ];
 
   Future<List<ServiceCategory>> getCategories() async {
     final response = await _dio.get('/categories');
@@ -158,11 +131,17 @@ class HomeRepository {
   Future<List<TechnicianItem>> getAvailableTechnicians({
     int? categoryId,
     String? search,
+    double? latitude,
+    double? longitude,
   }) async {
     final query = <String, dynamic>{'radius': 50};
     if (categoryId != null) query['categoryId'] = categoryId;
     if (search != null && search.trim().isNotEmpty) {
       query['search'] = search.trim();
+    }
+    if (latitude != null && longitude != null) {
+      query['latitude'] = latitude;
+      query['longitude'] = longitude;
     }
 
     final response = await _dio.get(

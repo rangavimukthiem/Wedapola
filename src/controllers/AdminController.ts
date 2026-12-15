@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { adminService } from '../services/AdminService';
+import { monetizationService } from '../services/MonetizationService';
 
 export class AdminController {
     async login(req: Request, res: Response): Promise<void> {
@@ -202,6 +203,51 @@ export class AdminController {
         } catch (error: any) {
             console.error('Admin review status update error:', error);
             res.status(500).json({ error: 'Failed to update review status' });
+        }
+    }
+
+    async getMonetizationOverview(_req: Request, res: Response): Promise<void> {
+        try {
+            res.status(200).json(await monetizationService.getAdminMonetizationOverview());
+        } catch (error) {
+            console.error('Admin monetization overview error:', error);
+            res.status(500).json({ error: 'Failed to load monetization overview' });
+        }
+    }
+
+    async reviewMonetizationTransaction(req: Request, res: Response): Promise<void> {
+        try {
+            const txId = parseInt(req.params.id as string, 10);
+            const { decision, note } = req.body;
+            if (!Number.isInteger(txId) || txId < 1) {
+                res.status(400).json({ error: 'Invalid transaction ID' });
+                return;
+            }
+            if (!['approve', 'reject'].includes(decision)) {
+                res.status(400).json({ error: 'Decision must be approve or reject' });
+                return;
+            }
+            res.status(200).json(await monetizationService.reviewTransaction(txId, decision, note));
+        } catch (error: any) {
+            const message = error.message || 'Failed to review transaction';
+            const status = message.includes('not found') ? 404 : message.includes('pending') ? 400 : 500;
+            res.status(status).json({ error: message });
+        }
+    }
+
+    async adjustWorkerCredits(req: Request, res: Response): Promise<void> {
+        try {
+            const technicianId = parseInt(req.params.id as string, 10);
+            const creditsDelta = parseInt(String(req.body.creditsDelta), 10);
+            const note = typeof req.body.note === 'string' ? req.body.note : '';
+            if (!Number.isInteger(technicianId) || technicianId < 1 || !Number.isInteger(creditsDelta) || creditsDelta === 0) {
+                res.status(400).json({ error: 'Valid technician ID and non-zero creditsDelta are required' });
+                return;
+            }
+            res.status(200).json(await monetizationService.adjustWorkerCredits(technicianId, creditsDelta, note));
+        } catch (error: any) {
+            const message = error.message || 'Failed to adjust credits';
+            res.status(message.includes('not found') ? 404 : 500).json({ error: message });
         }
     }
 }

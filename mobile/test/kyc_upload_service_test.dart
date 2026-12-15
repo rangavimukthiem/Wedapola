@@ -143,4 +143,11 @@ void main() {
     expect(healthChecks, 1);
     expect(uploadAttempts, 1);
   });
+
+  test('kycImageMimeType detects JPEG, PNG, WebP and rejects unsupported files', () {
+    expect(kycImageMimeType(XFile('/tmp/front.JPG')), 'image/jpeg');
+    expect(kycImageMimeType(XFile('/tmp/front.png')), 'image/png');
+    expect(kycImageMimeType(XFile('/tmp/front.webp')), 'image/webp');
+    expect(kycImageMimeType(XFile('/tmp/doc.pdf')), isNull);
+  });
 }

@@ -1,11 +1,11 @@
-import 'dart:async';
-
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/utils/auto_refresh.dart';
 import '../../auth/providers/app_mode_provider.dart';
 import '../data/job_models.dart';
 import '../providers/active_job_provider.dart';
@@ -19,11 +19,14 @@ class ActiveJobScreen extends ConsumerStatefulWidget {
 
 class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   final _pinCtrl = TextEditingController();
+  final _commentCtrl = TextEditingController();
+  final _imagePicker = ImagePicker();
   int _selectedStars = 5;
   int? _acceptingQuoteId;
   bool _updatingJob = false;
+  String? _uploadingPhotoType;
   final Set<String> _selectedTags = {'⏱️ On Time • වේලාවට පැමිණියා'};
-  Timer? _quoteRefreshTimer;
+  late final AutoRefreshController _autoRefresh;
 
   static const List<String> _bilingualChips = [
     '⏱️ On Time • වේලාවට පැමිණියා',
@@ -36,40 +39,29 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   @override
   void initState() {
     super.initState();
-    _quoteRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (!mounted) return;
-      final job = ref.read(activeJobProvider);
-      if (job == null) return;
-      if (job.status == JobStatus.openForQuotes &&
-          ref.read(appModeProvider).role == AppRole.client) {
-        ref.invalidate(requestQuotesProvider(job.id));
-      } else if (job.status.index >= JobStatus.accepted.index &&
-          job.status != JobStatus.completed &&
-          job.status != JobStatus.reviewed) {
-        ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
-      }
-    });
+    _autoRefresh = AutoRefreshController(
+      interval: const Duration(seconds: 15),
+      shouldRefresh: () => mounted && ref.read(activeJobProvider) != null,
+      onRefresh: () async {
+        final job = ref.read(activeJobProvider);
+        if (job == null) return;
+        if (job.status == JobStatus.openForQuotes &&
+            ref.read(appModeProvider).role == AppRole.client) {
+          ref.invalidate(requestQuotesProvider(job.id));
+        } else if (job.status.index >= JobStatus.accepted.index &&
+            job.status != JobStatus.reviewed) {
+          await ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
+        }
+      },
+    )..start();
   }
 
   @override
   void dispose() {
-    _quoteRefreshTimer?.cancel();
+    _autoRefresh.dispose();
     _pinCtrl.dispose();
+    _commentCtrl.dispose();
     super.dispose();
-  }
-
-  String _quotesLoadError(Object error) {
-    if (error is DioException) {
-      final responseData = error.response?.data;
-      if (responseData is Map && responseData['error'] is String) {
-        return responseData['error'] as String;
-      }
-      if (error.response == null) {
-        return 'Cannot reach the Wedapola API. Check your connection.';
-      }
-      return 'Could not load quotes (HTTP ${error.response?.statusCode}).';
-    }
-    return 'Could not load quotes: $error';
   }
 
   Future<void> _acceptQuote(QuoteItem quote) async {
@@ -78,14 +70,12 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       await ref.read(activeJobProvider.notifier).acceptQuote(quote);
     } catch (error) {
       if (mounted) {
-        final message =
-            error is DioException &&
-                error.response?.data is Map &&
-                error.response?.data['error'] is String
-            ? error.response!.data['error'] as String
-            : error.toString().replaceFirst('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not accept quote: $message')),
+          SnackBar(
+            content: Text(
+              'Could not accept quote: ${formatApiError(error, fallback: 'Please try again.')}',
+            ),
+          ),
         );
       }
     } finally {
@@ -93,19 +83,22 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     }
   }
 
-  Future<void> _runJobAction(Future<void> Function() action) async {
+  Future<void> _runJobAction(
+    Future<void> Function() action, {
+    String errorPrefix = 'Could not update job',
+  }) async {
     if (_updatingJob) return;
     setState(() => _updatingJob = true);
     try {
       await action();
     } catch (error) {
       if (mounted) {
-        final responseData = error is DioException ? error.response?.data : null;
-        final message = responseData is Map && responseData['error'] is String
-            ? responseData['error'] as String
-            : error.toString().replaceFirst('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update job: $message')),
+          SnackBar(
+            content: Text(
+              '$errorPrefix: ${formatApiError(error, fallback: 'Please try again.')}',
+            ),
+          ),
         );
       }
     } finally {
@@ -113,24 +106,83 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     }
   }
 
-  Future<void> _verifyStartPin(ActiveJobNotifier notifier) async {
-    if (_updatingJob) return;
-    setState(() => _updatingJob = true);
+  Future<void> _captureJobPhoto(
+    ActiveJobNotifier notifier,
+    String photoType,
+  ) async {
+    if (_uploadingPhotoType != null) return;
+    XFile? image;
     try {
-      final valid = await notifier.verifyPinAndStart(_pinCtrl.text);
-      if (!valid && mounted) {
+      image = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+    } catch (error) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('That PIN did not match. Ask the client to check it.')),
+          SnackBar(content: Text('Could not open camera: $error')),
+        );
+      }
+      return;
+    }
+    if (image == null || !mounted) return;
+
+    setState(() => _uploadingPhotoType = photoType);
+    try {
+      await notifier.uploadJobPhoto(image: image, photoType: photoType);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${photoType == 'before' ? 'Before' : 'After'} photo uploaded.',
+            ),
+          ),
         );
       }
     } catch (error) {
       if (mounted) {
-        final responseData = error is DioException ? error.response?.data : null;
-        final message = responseData is Map && responseData['error'] is String
-            ? responseData['error'] as String
-            : error.toString().replaceFirst('Exception: ', '');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not start job: $message')),
+          SnackBar(
+            content: Text(
+              'Could not upload photo: ${formatApiError(error, fallback: 'Please try again.')}',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingPhotoType = null);
+    }
+  }
+
+  Future<void> _verifyStartPin(ActiveJobNotifier notifier) async {
+    final pin = _pinCtrl.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the 4-digit start PIN from the client.')),
+      );
+      return;
+    }
+    if (_updatingJob) return;
+    setState(() => _updatingJob = true);
+    try {
+      final valid = await notifier.verifyPinAndStart(pin);
+      if (!valid && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('That PIN did not match. Ask the client to check it.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not start job: ${formatApiError(error, fallback: 'Please try again.')}',
+            ),
+          ),
         );
       }
     } finally {
@@ -203,10 +255,20 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
         : null;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: Text('Job #${job.id} • ${isWorker ? "Worker" : "Client"}'),
         actions: [
+          IconButton(
+            tooltip: 'Refresh job',
+            onPressed: () {
+              if (job.status == JobStatus.openForQuotes && !isWorker) {
+                ref.invalidate(requestQuotesProvider(job.id));
+              } else {
+                ref.read(activeJobProvider.notifier).refreshActiveJobFromServer();
+              }
+            },
+            icon: const Icon(Icons.refresh_rounded),
+          ),
           IconButton(
             tooltip: 'Back to home',
             onPressed: () => context.go('/'),
@@ -214,61 +276,102 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _buildStatusHeader(job, isWorker),
-          const SizedBox(height: 14),
-          _buildDetailsCard(job, isWorker),
-          const SizedBox(height: 14),
-          _buildStageBody(context, job, isWorker, quotesAsync),
-        ],
+      body: RefreshIndicator(
+        onRefresh: () async {
+          if (job.status == JobStatus.openForQuotes && !isWorker) {
+            ref.invalidate(requestQuotesProvider(job.id));
+          } else {
+            await ref
+                .read(activeJobProvider.notifier)
+                .refreshActiveJobFromServer();
+          }
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          children: [
+            _buildStatusHeader(context, job, isWorker),
+            const SizedBox(height: 14),
+            _buildDetailsCard(job, isWorker),
+            const SizedBox(height: 14),
+            _buildStageBody(context, job, isWorker, quotesAsync),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildStatusHeader(ActiveJob job, bool isWorker) {
+  Widget _buildStatusHeader(
+    BuildContext context,
+    ActiveJob job,
+    bool isWorker,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final progress = (job.status.index + 1) / JobStatus.values.length;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0066FF), Color(0xFF0284C7)],
+        gradient: LinearGradient(
+          colors: [
+            colorScheme.primary,
+            Color.lerp(colorScheme.primary, const Color(0xFF0E4D41), 0.5)!,
+          ],
         ),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(
+      child: Column(
         children: [
-          const Icon(Icons.bolt_rounded, color: Colors.white, size: 32),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  job.status.label.toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
+          Row(
+            children: [
+              const Icon(Icons.bolt_rounded, color: Colors.white, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      job.status.label.toUpperCase(),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      job.categoryName,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  job.categoryName,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-              ],
-            ),
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  isWorker ? 'Live job' : 'Live updates',
+                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                ),
+              ),
+            ],
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white24,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              isWorker ? 'Live job' : 'Live updates',
-              style: const TextStyle(color: Colors.white, fontSize: 11),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 5,
+              backgroundColor: Colors.white24,
+              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
             ),
           ),
         ],
@@ -461,10 +564,12 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                                         ),
                                         Text(
                                           'LKR ${q.total.toStringAsFixed(0)}',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 16,
-                                            color: Color(0xFF0066FF),
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
                                           ),
                                         ),
                                       ],
@@ -517,7 +622,12 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                 color: Colors.white,
                 child: ListTile(
                   title: const Text('Could not load quotes'),
-                  subtitle: Text(_quotesLoadError(error)),
+                  subtitle: Text(
+                    formatApiError(
+                      error,
+                      fallback: 'Could not load quotes.',
+                    ),
+                  ),
                   trailing: IconButton(
                     tooltip: 'Retry',
                     onPressed: () =>
@@ -554,16 +664,16 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                       vertical: 14,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE3F2FD),
+                      color: Theme.of(context).colorScheme.primaryContainer,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       job.startPin,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 32,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 8,
-                        color: Color(0xFF0066FF),
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                   ),
@@ -698,22 +808,57 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                 ],
                 if (isWorker) ...[
                   const SizedBox(height: 14),
-                  OutlinedButton.icon(
-                    onPressed: () => notifier.requestExtraCost(
-                      850,
-                      'Replacement capacitor / wiring fuse',
-                    ),
-                    icon: const Icon(Icons.add_circle_outline),
-                    label: const Text('Request Extra Parts Cost (+LKR 850)'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _uploadingPhotoType != null || _updatingJob
+                              ? null
+                              : () => _captureJobPhoto(notifier, 'before'),
+                          icon: Icon(
+                            job.beforePhotoUploaded
+                                ? Icons.check_circle_rounded
+                                : Icons.camera_alt_outlined,
+                          ),
+                          label: Text(
+                            _uploadingPhotoType == 'before'
+                                ? 'Uploading...'
+                                : job.beforePhotoUploaded
+                                ? 'Before photo ✓'
+                                : 'Before photo',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _uploadingPhotoType != null || _updatingJob
+                              ? null
+                              : () => _captureJobPhoto(notifier, 'after'),
+                          icon: Icon(
+                            job.afterPhotoUploaded
+                                ? Icons.check_circle_rounded
+                                : Icons.add_a_photo_outlined,
+                          ),
+                          label: Text(
+                            _uploadingPhotoType == 'after'
+                                ? 'Uploading...'
+                                : job.afterPhotoUploaded
+                                ? 'After photo ✓'
+                                : 'After photo',
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   ElevatedButton.icon(
-                    onPressed: _updatingJob
+                    onPressed: _updatingJob || _uploadingPhotoType != null
                         ? null
                         : () => _runJobAction(notifier.markAfterPhotoAndComplete),
                     icon: const Icon(Icons.task_alt_rounded),
-                    label: const Text(
-                      'Mark work completed',
+                    label: Text(
+                      _updatingJob ? 'Completing...' : 'Mark work completed',
                     ),
                   ),
                 ],
@@ -740,22 +885,29 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Total Payable: LKR ${job.finalBillTotal.toStringAsFixed(0)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF0066FF),
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
                 const SizedBox(height: 14),
-                ElevatedButton.icon(
-                  onPressed: () => notifier.confirmPayment(),
-                  icon: const Icon(Icons.payments_rounded),
-                  label: Text(
-                    isWorker
-                        ? 'Confirm Cash / LankaQR Received'
-                        : 'Pay Cash or LankaQR & Confirm',
+                if (isWorker)
+                  const Text(
+                    'Work marked completed. Waiting for the customer to confirm completion and payment.',
+                  )
+                else
+                  ElevatedButton.icon(
+                    onPressed: _updatingJob
+                        ? null
+                        : () => _runJobAction(notifier.confirmPayment),
+                    icon: const Icon(Icons.payments_rounded),
+                    label: Text(
+                      _updatingJob
+                          ? 'Confirming...'
+                          : 'Pay Cash or LankaQR & Confirm',
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -763,6 +915,9 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
 
       case JobStatus.completed:
       case JobStatus.reviewed:
+        final alreadyReviewed =
+            (isWorker && job.workerReviewed) ||
+            (!isWorker && job.clientReviewed);
         return Card(
           color: Colors.white,
           shape: RoundedRectangleBorder(
@@ -776,65 +931,114 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                 Text(
                   isWorker
                       ? 'Rate Client (2-Way Feedback)'
-                      : '15-Second Rating & Behavior Tags',
+                      : 'Rate Worker & Behavior Tags',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(
-                    5,
-                    (i) => IconButton(
-                      icon: Icon(
-                        i < _selectedStars
-                            ? Icons.star_rounded
-                            : Icons.star_outline_rounded,
-                        color: Colors.amber,
-                        size: 36,
+                if (alreadyReviewed) ...[
+                  const Row(
+                    children: [
+                      Icon(Icons.check_circle_rounded, color: Colors.green),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Thank you! Your review has been submitted.',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
-                      onPressed: () => setState(() => _selectedStars = i + 1),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ] else ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(
+                      5,
+                      (i) => IconButton(
+                        icon: Icon(
+                          i < _selectedStars
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: Colors.amber,
+                          size: 36,
+                        ),
+                        onPressed: _updatingJob
+                            ? null
+                            : () => setState(() => _selectedStars = i + 1),
+                      ),
                     ),
                   ),
-                ),
-                if (!isWorker) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _bilingualChips.map((chip) {
-                      final active = _selectedTags.contains(chip);
-                      return FilterChip(
-                        label: Text(chip, style: const TextStyle(fontSize: 12)),
-                        selected: active,
-                        onSelected: (v) => setState(() {
-                          if (v) {
-                            _selectedTags.add(chip);
-                          } else {
-                            _selectedTags.remove(chip);
-                          }
-                        }),
-                      );
-                    }).toList(),
+                  if (!isWorker) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _bilingualChips.map((chip) {
+                        final active = _selectedTags.contains(chip);
+                        return FilterChip(
+                          label: Text(chip, style: const TextStyle(fontSize: 12)),
+                          selected: active,
+                          onSelected: _updatingJob
+                              ? null
+                              : (v) => setState(() {
+                                  if (v) {
+                                    _selectedTags.add(chip);
+                                  } else {
+                                    _selectedTags.remove(chip);
+                                  }
+                                }),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _commentCtrl,
+                    enabled: !_updatingJob,
+                    maxLines: 2,
+                    maxLength: 500,
+                    decoration: const InputDecoration(
+                      labelText: 'Comment (optional)',
+                      hintText: 'Share brief feedback about the job...',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: _updatingJob
+                        ? null
+                        : () => _runJobAction(
+                            () async {
+                              final result = await notifier.submitReview(
+                                isClient: !isWorker,
+                                rating: _selectedStars,
+                                behaviorTags: isWorker
+                                    ? const []
+                                    : _selectedTags.toList(),
+                                comment: _commentCtrl.text,
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      result.quarantined
+                                          ? 'Thank you! Low ratings are held briefly for admin review.'
+                                          : 'Thank you! Review published.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            errorPrefix: 'Could not submit review',
+                          ),
+                    child: Text(
+                      _updatingJob ? 'Submitting...' : 'Submit Rating',
+                    ),
                   ),
                 ],
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () async {
-                    await notifier.submitReview(isClient: !isWorker);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Thank you! Review saved.'),
-                        ),
-                      );
-                    }
-                  },
-                  child: const Text('Submit Rating'),
-                ),
-                if (job.status == JobStatus.reviewed) ...[
+                if (job.status == JobStatus.reviewed || alreadyReviewed) ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -842,7 +1046,7 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
                       if (context.mounted) context.go('/');
                     },
                     icon: const Icon(Icons.replay_rounded),
-                    label: const Text('Done • Rebook / Back to Home'),
+                    label: const Text('Done • Back to Home'),
                   ),
                 ],
               ],

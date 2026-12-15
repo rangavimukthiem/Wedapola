@@ -43,6 +43,13 @@ async function migrate() {
       ['kyc_submitted_at', 'DATETIME NULL AFTER verification_status'],
       ['kyc_rejection_reason', 'VARCHAR(500) NULL AFTER kyc_submitted_at'],
       ['service_radius', 'INT NOT NULL DEFAULT 15 AFTER longitude'],
+      ['quote_credits', 'INT NOT NULL DEFAULT 0 AFTER service_radius'],
+      ['starter_credits_granted', 'BOOLEAN NOT NULL DEFAULT FALSE AFTER quote_credits'],
+      ['featured_until', 'DATETIME NULL AFTER starter_credits_granted'],
+      ['subscription_plan_code', 'VARCHAR(50) NULL AFTER featured_until'],
+      ['subscription_expires_at', 'DATETIME NULL AFTER subscription_plan_code'],
+      ['subscription_quotes_remaining', 'INT NULL AFTER subscription_expires_at'],
+      ['priority_alerts_until', 'DATETIME NULL AFTER subscription_quotes_remaining'],
     ];
     for (const [columnName, definition] of profileColumns) {
       const [columns] = await connection.execute(
@@ -136,6 +143,18 @@ async function migrate() {
        LEFT JOIN customer_profiles cp ON cp.user_id = u.id
        LEFT JOIN technician_profiles tp ON tp.user_id = u.id
        WHERE u.role = 'USER' AND tp.id IS NULL`
+    );
+
+    const starterCredits = Math.max(
+      1,
+      Number.parseInt(process.env.STARTER_QUOTE_CREDITS || '5', 10) || 5
+    );
+    await connection.execute(
+      `UPDATE technician_profiles
+       SET quote_credits = quote_credits + ?, starter_credits_granted = TRUE
+       WHERE verification_status IN ('BASIC_VERIFIED', 'TRUSTED', 'PRO')
+         AND starter_credits_granted = FALSE`,
+      [starterCredits]
     );
 
     console.log(`Database schema and seed data applied to "${database}".`);

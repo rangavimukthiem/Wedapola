@@ -151,6 +151,7 @@
         <button class="nav-item" onclick="showPage('kyc',this)"><span>🪪</span> KYC Queue</button>
         <button class="nav-item" onclick="showPage('inquiries',this)"><span>📩</span> Inquiries</button>
         <button class="nav-item" onclick="showPage('jobs',this)"><span>Jobs</span></button>
+        <button class="nav-item" onclick="showPage('monetization',this)"><span>💳</span> Monetization</button>
       </nav>
       <div class="sidebar-footer">
         <button class="btn-logout" onclick="doLogout()">↩ Sign Out</button>
@@ -256,6 +257,25 @@
           </div></div>
         </div>
 
+        <div id="page-monetization" class="page">
+          <div class="stats-grid" id="monetizationStatsGrid">
+            <div class="stat-card"><div class="label">Total Revenue</div><div class="value" style="color:var(--green)">—</div></div>
+            <div class="stat-card"><div class="label">Pending Orders</div><div class="value" style="color:var(--amber)">—</div></div>
+            <div class="stat-card"><div class="label">Active Boosts</div><div class="value" style="color:var(--cyan)">—</div></div>
+            <div class="stat-card"><div class="label">Monthly Subscribers</div><div class="value" style="color:var(--purple)">—</div></div>
+          </div>
+          <div class="section-header">
+            <h2>Credit Bundles, Boosts & Subscription Transactions</h2>
+            <button class="btn-sm btn-trust" onclick="loadMonetization()">Refresh</button>
+          </div>
+          <div class="tbl-wrap"><div class="tbl-scroll">
+            <table>
+              <thead><tr><th>Worker</th><th>Type / Plan</th><th>Amount</th><th>Credits</th><th>Payment</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
+              <tbody id="monetizationTable"><tr><td colspan="8" style="text-align:center;padding:40px"><div class="spinner"></div></td></tr></tbody>
+            </table>
+          </div></div>
+        </div>
+
       </div>
     </div>
   </div>
@@ -318,12 +338,13 @@
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     document.getElementById('page-'+id).classList.add('active');
     btn.classList.add('active');
-    document.getElementById('pageTitle').textContent = {dashboard:'Dashboard',jobs:'Jobs',workers:'Workers',kyc:'KYC Queue',inquiries:'Inquiries'}[id]||id;
+    document.getElementById('pageTitle').textContent = {dashboard:'Dashboard',jobs:'Jobs',workers:'Workers',kyc:'KYC Queue',inquiries:'Inquiries',monetization:'Worker Monetization'}[id]||id;
     if(id==='dashboard') loadStats();
     if(id==='jobs') loadJobs();
     if(id==='workers') loadWorkers();
     if(id==='kyc') loadKyc();
     if(id==='inquiries') loadInquiries();
+    if(id==='monetization') loadMonetization();
   }
 
   function initApp() { loadStats(); loadCategoriesForModal(); }
@@ -411,6 +432,7 @@
             ${vs!=='BASIC_VERIFIED'?`<button class="btn-sm btn-approve" onclick="setStatus(${t.id},'BASIC_VERIFIED')">Basic</button>`:''}
             ${vs!=='TRUSTED'?`<button class="btn-sm btn-trust" onclick="setStatus(${t.id},'TRUSTED')">Trust</button>`:''}
             ${vs!=='PRO'?`<button class="btn-sm btn-pro" onclick="setStatus(${t.id},'PRO')">PRO ✓</button>`:''}
+            <button class="btn-sm btn-trust" onclick="grantCredits(${t.id})">+ Credits</button>
             <button class="btn-sm btn-suspend" onclick="setStatus(${t.id},'SUSPENDED')">Suspend</button>
           </div></td>
         </tr>`;
@@ -560,6 +582,81 @@
       if(!r.ok||!data.success) throw new Error(data.error||'Unable to register worker');
       closeAddWorker();toast('✅ '+data.message);loadWorkers();loadStats();
     } catch(e) { toast(e.message||'Unable to register worker'); }
+  }
+
+  async function loadMonetization() {
+    const tbody = document.getElementById('monetizationTable');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px"><div class="spinner"></div></td></tr>';
+    try {
+      const r = await af('/api/admin/monetization');
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Unable to load monetization overview');
+      const s = data.summary || {};
+      document.getElementById('monetizationStatsGrid').innerHTML = `
+        <div class="stat-card"><div class="label">Total Revenue</div><div class="value" style="color:var(--green)">LKR ${Number(s.totalRevenueLkr||0).toLocaleString('en-LK')}</div></div>
+        <div class="stat-card"><div class="label">Pending Orders</div><div class="value" style="color:var(--amber)">${s.pendingOrders||0}</div></div>
+        <div class="stat-card"><div class="label">Active Boosts</div><div class="value" style="color:var(--cyan)">${s.activeBoostedWorkers||0}</div></div>
+        <div class="stat-card"><div class="label">Monthly Subscribers</div><div class="value" style="color:var(--purple)">${s.activeSubscribers||0}</div></div>
+      `;
+      const list = data.transactions || [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted)">No monetization transactions yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(tx => {
+        const sc = tx.status === 'COMPLETED' ? 'b-resolved' : tx.status === 'PENDING' ? 'b-high' : 'b-pending';
+        return `<tr>
+          <td><div style="font-weight:500">${esc(tx.technician_name)}</div><div class="phone-mono">${esc(tx.technician_phone||'')}</div></td>
+          <td><div style="font-weight:500">${esc(tx.plan_name || tx.transaction_type.replace(/_/g,' '))}</div><div style="font-size:0.72rem;color:var(--muted)">${esc(tx.plan_code||tx.transaction_type)}</div></td>
+          <td>LKR ${Number(tx.amount_lkr||0).toLocaleString('en-LK')}</td>
+          <td>${tx.credits_delta > 0 ? '+' + tx.credits_delta : tx.credits_delta}</td>
+          <td><div>${esc(tx.payment_method)}</div>${tx.payment_reference ? `<div style="font-size:0.72rem;color:var(--muted)">Ref: ${esc(tx.payment_reference)}</div>` : ''}</td>
+          <td><span class="badge ${sc}">${esc(tx.status)}</span></td>
+          <td style="font-size:0.78rem;color:var(--muted);max-width:220px">${esc(tx.notes||'—')}</td>
+          <td>${tx.status === 'PENDING' ? `<div class="action-btns"><button class="btn-sm btn-approve" onclick="reviewTx(${tx.id},'approve')">Approve</button><button class="btn-sm btn-suspend" onclick="reviewTx(${tx.id},'reject')">Reject</button></div>` : '—'}</td>
+        </tr>`;
+      }).join('');
+    } catch (e) {
+      if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--red)">${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  async function reviewTx(id, decision) {
+    let note = '';
+    if (decision === 'reject') {
+      const input = prompt('Reason for rejecting this payment order (optional):');
+      if (input === null) return;
+      note = input;
+    }
+    try {
+      const r = await af('/api/admin/monetization/transactions/' + id + '/review', {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, note })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Failed to review transaction');
+      toast('Transaction ' + data.status);
+      loadMonetization();
+    } catch (e) { toast(e.message || 'Failed to review transaction'); }
+  }
+
+  async function grantCredits(id) {
+    const raw = prompt('Credits to add (e.g. 5 or 10):', '5');
+    if (raw === null) return;
+    const creditsDelta = parseInt(raw, 10);
+    if (!Number.isInteger(creditsDelta) || creditsDelta === 0) {
+      toast('Enter a valid non-zero integer.');
+      return;
+    }
+    try {
+      const r = await af('/api/admin/monetization/technicians/' + id + '/credits', {
+        method: 'POST',
+        body: JSON.stringify({ creditsDelta, note: 'Admin manual credit grant' })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Credit adjustment failed');
+      toast('Updated quote credits: ' + data.quoteCredits);
+    } catch (e) { toast(e.message || 'Credit adjustment failed'); }
   }
 
   function fwa(p){if(!p)return'94700000000';return p.replace(/[^0-9]/g,'').replace(/^0/,'94');}

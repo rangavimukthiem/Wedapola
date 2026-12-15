@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/auth/account_scope.dart';
 import '../../../core/network/api_client.dart';
@@ -66,7 +65,13 @@ class AppModeNotifier extends Notifier<AppModeState> {
   static const _onboardKey = 'wedapola_onboard_done';
   static const _availKey = 'wedapola_worker_avail';
   static const _kycKey = 'wedapola_worker_kyc';
-  final _secureStorage = const FlutterSecureStorage();
+  Future<SharedPreferences>? _prefsFuture;
+
+  Future<SharedPreferences> get _prefs =>
+      _prefsFuture ??= SharedPreferences.getInstance();
+
+  Future<String> get _scope =>
+      currentAccountScope(ref.read(secureStorageProvider));
 
   @override
   AppModeState build() {
@@ -78,8 +83,8 @@ class AppModeNotifier extends Notifier<AppModeState> {
 
   Future<void> _load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final scope = await currentAccountScope(_secureStorage);
+      final prefs = await _prefs;
+      final scope = await _scope;
       final roleStr = prefs.getString('${_roleKey}_$scope');
       final langStr = prefs.getString('${_langKey}_$scope');
       final onboard = prefs.getBool('${_onboardKey}_$scope') ?? false;
@@ -104,8 +109,8 @@ class AppModeNotifier extends Notifier<AppModeState> {
 
   Future<void> setRole(AppRole role) async {
     state = state.copyWith(role: role);
-    final prefs = await SharedPreferences.getInstance();
-    final scope = await currentAccountScope(_secureStorage);
+    final prefs = await _prefs;
+    final scope = await _scope;
     await prefs.setString('${_roleKey}_$scope', role.name);
   }
 
@@ -116,15 +121,15 @@ class AppModeNotifier extends Notifier<AppModeState> {
 
   Future<void> setLanguage(AppLanguage lang) async {
     state = state.copyWith(language: lang);
-    final prefs = await SharedPreferences.getInstance();
-    final scope = await currentAccountScope(_secureStorage);
+    final prefs = await _prefs;
+    final scope = await _scope;
     await prefs.setString('${_langKey}_$scope', lang.code);
   }
 
   Future<void> completeOnboarding(AppRole role, AppLanguage lang) async {
     state = state.copyWith(role: role, language: lang, onboardingDone: true);
-    final prefs = await SharedPreferences.getInstance();
-    final scope = await currentAccountScope(_secureStorage);
+    final prefs = await _prefs;
+    final scope = await _scope;
     await prefs.setString('${_roleKey}_$scope', role.name);
     await prefs.setString('${_langKey}_$scope', lang.code);
     await prefs.setBool('${_onboardKey}_$scope', true);
@@ -139,15 +144,15 @@ class AppModeNotifier extends Notifier<AppModeState> {
 
   Future<void> setWorkerAvailabilityFromServer(bool available) async {
     state = state.copyWith(workerAvailable: available);
-    final prefs = await SharedPreferences.getInstance();
-    final scope = await currentAccountScope(_secureStorage);
+    final prefs = await _prefs;
+    final scope = await _scope;
     await prefs.setBool('${_availKey}_$scope', available);
   }
 
   Future<void> setWorkerKycStatus(String status) async {
     state = state.copyWith(workerKycStatus: status);
-    final prefs = await SharedPreferences.getInstance();
-    final scope = await currentAccountScope(_secureStorage);
+    final prefs = await _prefs;
+    final scope = await _scope;
     await prefs.setString('${_kycKey}_$scope', status);
   }
 }

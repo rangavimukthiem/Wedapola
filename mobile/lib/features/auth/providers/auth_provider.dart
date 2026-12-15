@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/notifications/notifications_sheet.dart';
 import '../../../core/profile/user_profile_provider.dart';
 import '../data/auth_repository.dart';
 import 'auth_session_provider.dart';
@@ -61,8 +62,12 @@ class AuthNotifier extends Notifier<AuthState> {
       await repository.signInWithGoogle();
       ref.read(authSessionExpiredProvider.notifier).reset();
       ref.invalidate(userProfileProvider);
+      ref.invalidate(notificationsProvider);
       await ref.read(appModeProvider.notifier).reloadForCurrentAccount();
       ref.invalidate(activeJobProvider);
+      ref.invalidate(customerRequestsProvider);
+      ref.invalidate(customerJobsProvider);
+      ref.invalidate(workerJobsProvider);
       ref.invalidate(workerLeadsProvider);
       ref.invalidate(availableTechniciansProvider);
       ref.invalidate(selectedCategoryProvider);
@@ -99,8 +104,12 @@ class AuthNotifier extends Notifier<AuthState> {
       await repository.signOut();
       ref.read(authSessionExpiredProvider.notifier).reset();
       ref.invalidate(userProfileProvider);
+      ref.invalidate(notificationsProvider);
       await ref.read(appModeProvider.notifier).reloadForCurrentAccount();
       ref.invalidate(activeJobProvider);
+      ref.invalidate(customerRequestsProvider);
+      ref.invalidate(customerJobsProvider);
+      ref.invalidate(workerJobsProvider);
       ref.invalidate(workerLeadsProvider);
       ref.invalidate(availableTechniciansProvider);
       ref.invalidate(selectedCategoryProvider);

@@ -127,6 +127,7 @@ export class JobController {
         } catch (error: any) {
             const message = error.message || 'Failed to submit quote';
             const status = message.includes('KYC must be approved') ? 403
+                : message.includes('Insufficient quote credits') ? 402
                 : message === 'Request not found' ? 404
                 : message.includes('already submitted') || message.includes('no longer accepting') ? 409
                 : 500;
@@ -201,7 +202,13 @@ export class JobController {
             });
             res.status(201).json(result);
         } catch (error: any) {
-            res.status(500).json({ error: error.message || 'Failed to submit review' });
+            const message = error.message || 'Failed to submit review';
+            const status = message === 'Job not found' ? 404
+                : message === 'Unauthorized' ? 403
+                : message.includes('already submitted') ? 409
+                : message.includes('must be completed') ? 400
+                : 500;
+            res.status(status).json({ error: message });
         }
     }
 }

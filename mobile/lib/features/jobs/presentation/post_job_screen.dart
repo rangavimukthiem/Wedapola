@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../core/location/location_service.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/utils/date_format.dart';
+import '../../home/data/home_repository.dart';
 import '../../home/providers/home_provider.dart';
 import '../providers/active_job_provider.dart';
 
@@ -18,6 +21,7 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
   final _locationCtrl = TextEditingController();
   int _selectedCategoryId = 14;
   String _selectedCategoryName = 'Electrical & Wiring';
+  String _urgency = 'MEDIUM';
   bool _equipmentProvided = false;
   bool _nearHazard = false;
   bool _submitting = false;
@@ -26,6 +30,13 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
   Position? _currentPosition;
   late DateTime _startDate;
   late DateTime _endDate;
+
+  static const _urgencyOptions = [
+    ('LOW', 'Flexible'),
+    ('MEDIUM', 'Normal'),
+    ('HIGH', 'Urgent'),
+    ('EMERGENCY', 'Emergency'),
+  ];
 
   @override
   void initState() {
@@ -100,11 +111,22 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
         );
       }
 
+      final categories = ref.read(categoriesProvider).asData?.value;
+      var categoryId = _selectedCategoryId;
+      var categoryName = _selectedCategoryName;
+      if (categories != null &&
+          categories.isNotEmpty &&
+          !categories.any((c) => c.id == categoryId)) {
+        final first = categories.first;
+        categoryId = first.id;
+        categoryName = first.nameEn;
+      }
+
       await ref
           .read(activeJobProvider.notifier)
           .postJobRequest(
-            categoryId: _selectedCategoryId,
-            categoryName: _selectedCategoryName,
+            categoryId: categoryId,
+            categoryName: categoryName,
             description: _descCtrl.text.trim(),
             equipmentProvided: _equipmentProvided,
             nearHazard: _nearHazard,
@@ -113,6 +135,7 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
             longitude: position.longitude,
             startDate: _startDate,
             endDate: _endDate,
+            urgency: _urgency,
           );
       if (mounted) context.go('/active-job');
     } catch (error) {
@@ -120,7 +143,9 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
         setState(() => _submitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
+            content: Text(
+              formatApiError(error, fallback: 'Could not post this job.'),
+            ),
           ),
         );
       }
@@ -154,11 +179,6 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
     }
   }
 
-  String _formatDate(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
-
   @override
   Widget build(BuildContext context) {
     final catsAsync = ref.watch(categoriesProvider);
@@ -174,27 +194,31 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
           ),
           const SizedBox(height: 8),
           catsAsync.when(
-            data: (cats) => DropdownButtonFormField<int>(
-              initialValue: cats.any((c) => c.id == _selectedCategoryId)
-                  ? _selectedCategoryId
-                  : cats.first.id,
-              items: cats
-                  .map(
-                    (c) => DropdownMenuItem(
-                      value: c.id,
-                      child: Text('${c.nameEn} (${c.nameSi})'),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (val) {
-                if (val == null) return;
-                final found = cats.firstWhere((c) => c.id == val);
-                setState(() {
-                  _selectedCategoryId = found.id;
-                  _selectedCategoryName = found.nameEn;
-                });
-              },
-            ),
+            data: (cats) {
+              final ServiceCategory selectedCategory = cats.firstWhere(
+                (c) => c.id == _selectedCategoryId,
+                orElse: () => cats.first,
+              );
+              return DropdownButtonFormField<int>(
+                initialValue: selectedCategory.id,
+                items: cats
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c.id,
+                        child: Text('${c.nameEn} (${c.nameSi})'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (val) {
+                  if (val == null) return;
+                  final found = cats.firstWhere((c) => c.id == val);
+                  setState(() {
+                    _selectedCategoryId = found.id;
+                    _selectedCategoryName = found.nameEn;
+                  });
+                },
+              );
+            },
             loading: () => const LinearProgressIndicator(),
             error: (_, _) => const Text('Using default Electrical category'),
           ),
@@ -208,13 +232,33 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          const Text(
+            'Urgency',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: _urgencyOptions.map((option) {
+              final (value, label) = option;
+              return ChoiceChip(
+                label: Text(label),
+                selected: _urgency == value,
+                onSelected: _submitting
+                    ? null
+                    : (_) => setState(() => _urgency = value),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
           Card(
             child: Column(
               children: [
                 ListTile(
                   leading: const Icon(Icons.event_available_outlined),
                   title: const Text('Start date'),
-                  subtitle: Text(_formatDate(_startDate)),
+                  subtitle: Text(formatIsoDate(_startDate)),
                   trailing: const Icon(Icons.calendar_today_outlined),
                   onTap: _submitting ? null : _selectStartDate,
                 ),
@@ -222,7 +266,7 @@ class _PostJobScreenState extends ConsumerState<PostJobScreen> {
                 ListTile(
                   leading: const Icon(Icons.event_busy_outlined),
                   title: const Text('End date'),
-                  subtitle: Text(_formatDate(_endDate)),
+                  subtitle: Text(formatIsoDate(_endDate)),
                   trailing: const Icon(Icons.calendar_today_outlined),
                   onTap: _submitting ? null : _selectEndDate,
                 ),

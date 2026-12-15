@@ -85,7 +85,9 @@ void main() {
     await tester.tap(find.text('My jobs'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Your jobs (2)'), findsOneWidget);
+    expect(find.text('Active (2)'), findsOneWidget);
+    expect(find.text('Completed (0)'), findsOneWidget);
+    expect(find.text('Cancelled (0)'), findsOneWidget);
     expect(find.text('Electrical • Job #100'), findsOneWidget);
     expect(find.text('Plumbing • Job #99'), findsOneWidget);
 
@@ -95,6 +97,115 @@ void main() {
     expect(requestPaths, ['/requests', '/requests/99/quotes']);
     expect(find.textContaining('Ravi Perera'), findsOneWidget);
     expect(find.textContaining('LKR 2800'), findsOneWidget);
+  });
+
+  testWidgets('Customer My jobs splits active, completed, and cancelled jobs into tabs', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        appModeProvider.overrideWith(_ClientModeNotifier.new),
+        activeJobProvider.overrideWith(_NoActiveJobNotifier.new),
+        categoriesProvider.overrideWith((ref) async => const []),
+        availableTechniciansProvider.overrideWith((ref) async => const []),
+        dioProvider.overrideWith((ref) {
+          final dio = Dio();
+          dio.interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                final dynamic data = switch (options.path) {
+                  '/requests' => [
+                    {
+                      'id': 201,
+                      'category_name_en': 'Electrical',
+                      'description': 'Fix switch',
+                      'status': 'IN_PROGRESS',
+                      'location_label': 'Colombo',
+                    },
+                    {
+                      'id': 202,
+                      'category_name_en': 'Plumbing',
+                      'description': 'Fix sink',
+                      'status': 'REVIEWED',
+                      'location_label': 'Nugegoda',
+                    },
+                    {
+                      'id': 203,
+                      'category_name_en': 'Cleaning',
+                      'description': 'Deep clean',
+                      'status': 'CANCELLED',
+                      'location_label': 'Kandy',
+                    },
+                  ],
+                  '/jobs' => [
+                    {
+                      'id': 301,
+                      'request_id': 201,
+                      'status': 'IN_PROGRESS',
+                      'start_pin': '1234',
+                      'technician_name': 'Sunil',
+                      'technician_phone': '+94771234567',
+                      'agreed_total': '3000',
+                    },
+                    {
+                      'id': 302,
+                      'request_id': 202,
+                      'status': 'REVIEWED',
+                      'start_pin': '5678',
+                      'technician_name': 'Kusal',
+                      'technician_phone': '+94719876543',
+                      'agreed_total': '4500',
+                    },
+                    {
+                      'id': 303,
+                      'request_id': 203,
+                      'status': 'CANCELLED',
+                      'start_pin': '9999',
+                      'technician_name': 'Nuwan',
+                      'technician_phone': '+94765432109',
+                      'agreed_total': '2000',
+                    },
+                  ],
+                  _ => <dynamic>[],
+                };
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: data,
+                  ),
+                );
+              },
+            ),
+          );
+          return dio;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: CustomerHomeScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('My jobs'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Active (1)'), findsOneWidget);
+    expect(find.text('Completed (1)'), findsOneWidget);
+    expect(find.text('Cancelled (1)'), findsOneWidget);
+    expect(find.text('Electrical • Job #301'), findsOneWidget);
+
+    await tester.tap(find.text('Completed (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plumbing • Job #302'), findsOneWidget);
+
+    await tester.tap(find.text('Cancelled (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cleaning • Job #303'), findsOneWidget);
   });
 }
 

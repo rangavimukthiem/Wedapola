@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../../core/auth/account_scope.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/utils/date_format.dart';
 import '../data/job_models.dart';
 
 final activeJobProvider = NotifierProvider<ActiveJobNotifier, ActiveJob?>(
@@ -25,6 +27,20 @@ final customerRequestsProvider = FutureProvider<List<CustomerRequest>>((
   }
   return (response.data as List)
       .map((item) => CustomerRequest.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+});
+
+final customerJobsProvider = FutureProvider<List<CustomerJobRecord>>((
+  ref,
+) async {
+  final response = await ref.read(dioProvider).get('/jobs');
+  if (response.data is! List) {
+    throw const FormatException('The server returned an invalid jobs list.');
+  }
+  return (response.data as List)
+      .map(
+        (item) => CustomerJobRecord.fromJson(Map<String, dynamic>.from(item)),
+      )
       .toList();
 });
 
@@ -55,13 +71,14 @@ final workerJobsProvider = FutureProvider<List<WorkerJobRecord>>((ref) async {
 
 class ActiveJobNotifier extends Notifier<ActiveJob?> {
   static const _cacheKey = 'wedapola_cached_active_job';
-  final _secureStorage = const FlutterSecureStorage();
+  Future<SharedPreferences>? _prefsFuture;
   bool _loadedWorkerJobRecord = false;
 
-  String _dateOnly(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
+  Future<SharedPreferences> get _prefs =>
+      _prefsFuture ??= SharedPreferences.getInstance();
+
+  Future<String> get _scope =>
+      currentAccountScope(ref.read(secureStorageProvider));
 
   @override
   ActiveJob? build() {
@@ -71,8 +88,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
 
   Future<void> _restoreFromCache() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final scope = await currentAccountScope(_secureStorage);
+      final prefs = await _prefs;
+      final scope = await _scope;
       final raw = prefs.getString('${_cacheKey}_$scope');
       if (raw != null && raw.isNotEmpty) {
         state = ActiveJob.fromJson(jsonDecode(raw));
@@ -134,8 +151,8 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
 
   Future<void> _saveToCache(ActiveJob? job) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final scope = await currentAccountScope(_secureStorage);
+      final prefs = await _prefs;
+      final scope = await _scope;
       if (job == null) {
         await prefs.remove('${_cacheKey}_$scope');
       } else {
@@ -147,6 +164,23 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
   void loadWorkerJob(WorkerJobRecord record) {
     _loadedWorkerJobRecord = true;
     state = record.toActiveJob();
+  }
+
+  Future<void> loadCustomerRequest(CustomerRequest request) async {
+    _loadedWorkerJobRecord = false;
+    final job = request.toActiveJob();
+    state = job;
+    await _saveToCache(job);
+  }
+
+  Future<void> loadCustomerJob(
+    CustomerJobRecord record, {
+    CustomerRequest? matchingRequest,
+  }) async {
+    _loadedWorkerJobRecord = false;
+    final job = record.toActiveJob(request: matchingRequest);
+    state = job;
+    await _saveToCache(job);
   }
 
   Future<void> refreshActiveJobFromServer() async {
@@ -176,15 +210,10 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
       }
       if (row == null || state?.id != current.id) return;
 
-      final status = row['status']?.toString() ?? '';
-      final mappedStatus = switch (status) {
-        'TECHNICIAN_ON_THE_WAY' => JobStatus.onTheWay,
-        'ARRIVED' => JobStatus.arrived,
-        'IN_PROGRESS' => JobStatus.inProgress,
-        'COMPLETED' || 'CUSTOMER_CONFIRMED' => JobStatus.completed,
-        'REVIEWED' => JobStatus.reviewed,
-        _ => current.status,
-      };
+      final mappedStatus = jobStatusFromServer(
+        row['status']?.toString(),
+        fallback: current.status,
+      );
       final updated = current.copyWith(
         status: mappedStatus,
         startPin: row['start_pin']?.toString(),
@@ -192,6 +221,22 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
         workerPhone: row['technician_phone']?.toString(),
         baseQuoteTotal: double.tryParse('${row['agreed_total'] ?? ''}'),
         startedAt: DateTime.tryParse(row['started_time']?.toString() ?? ''),
+        afterPhotoUploaded:
+            row['after_photo_uploaded'] == true ||
+            row['after_photo_uploaded'] == 1 ||
+            row['after_photo_uploaded']?.toString() == '1' ||
+            (row['after_photo_key'] != null &&
+                row['after_photo_key'].toString().isNotEmpty),
+        clientReviewed: row['client_reviewed'] == null
+            ? current.clientReviewed
+            : (row['client_reviewed'] == true ||
+                  row['client_reviewed'] == 1 ||
+                  row['client_reviewed']?.toString() == '1'),
+        workerReviewed: row['worker_reviewed'] == null
+            ? current.workerReviewed
+            : (row['worker_reviewed'] == true ||
+                  row['worker_reviewed'] == 1 ||
+                  row['worker_reviewed']?.toString() == '1'),
       );
       state = updated;
       if (!_loadedWorkerJobRecord) await _saveToCache(updated);
@@ -213,14 +258,7 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
         if (startPin != null) 'startPin': startPin.trim(),
       },
     );
-    final updatedStatus = switch (status) {
-      'TECHNICIAN_ON_THE_WAY' => JobStatus.onTheWay,
-      'ARRIVED' => JobStatus.arrived,
-      'IN_PROGRESS' => JobStatus.inProgress,
-      'COMPLETED' || 'CUSTOMER_CONFIRMED' => JobStatus.completed,
-      'REVIEWED' => JobStatus.reviewed,
-      _ => job.status,
-    };
+    final updatedStatus = jobStatusFromServer(status, fallback: job.status);
     final updated = job.copyWith(
       status: updatedStatus,
       startedAt: status == 'IN_PROGRESS' ? DateTime.now() : null,
@@ -228,6 +266,7 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     state = updated;
     if (!_loadedWorkerJobRecord) await _saveToCache(updated);
     ref.invalidate(workerJobsProvider);
+    ref.invalidate(customerJobsProvider);
     ref.invalidate(customerRequestsProvider);
   }
 
@@ -242,6 +281,7 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     required double longitude,
     required DateTime startDate,
     required DateTime endDate,
+    String urgency = 'MEDIUM',
   }) async {
     late final Response<dynamic> response;
     try {
@@ -255,20 +295,17 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
               'locationLabel': locationLabel,
               'latitude': latitude,
               'longitude': longitude,
-              'startDate': _dateOnly(startDate),
-              'endDate': _dateOnly(endDate),
+              'startDate': formatIsoDate(startDate),
+              'endDate': formatIsoDate(endDate),
+              'urgency': urgency,
               'equipmentProvided': equipmentProvided,
               'nearHazard': nearHazard,
             },
           );
     } on DioException catch (error) {
-      final responseData = error.response?.data;
-      final message = responseData is Map && responseData['error'] is String
-          ? responseData['error'] as String
-          : error.response == null
-          ? 'Cannot reach the Wedapola API. Check your connection.'
-          : 'Could not post this job (HTTP ${error.response?.statusCode}).';
-      throw Exception(message);
+      throw Exception(
+        formatApiError(error, fallback: 'Could not post this job.'),
+      );
     }
 
     final responseData = response.data;
@@ -300,8 +337,10 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
       endDate: endDate,
     );
 
+    _loadedWorkerJobRecord = false;
     state = job;
     await _saveToCache(job);
+    ref.invalidate(customerRequestsProvider);
   }
 
   Future<void> acceptQuote(QuoteItem quote) async {
@@ -334,6 +373,7 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     state = updated;
     await _saveToCache(updated);
     ref.invalidate(customerRequestsProvider);
+    ref.invalidate(customerJobsProvider);
     ref.invalidate(requestQuotesProvider(requestId));
   }
 
@@ -384,6 +424,31 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     await _saveToCache(updated);
   }
 
+  Future<void> uploadJobPhoto({
+    required XFile image,
+    required String photoType,
+  }) async {
+    final job = state;
+    if (job == null) throw StateError('There is no active job.');
+    final bytes = await image.readAsBytes();
+    final filename = image.name.isNotEmpty ? image.name : '${photoType}_photo.jpg';
+    await ref.read(dioProvider).post(
+      '/jobs/${job.id}/photos',
+      data: FormData.fromMap({
+        'photoType': photoType,
+        'file': MultipartFile.fromBytes(bytes, filename: filename),
+      }),
+    );
+    final updated = job.copyWith(
+      beforePhotoUploaded: photoType == 'before' ? true : null,
+      afterPhotoUploaded: photoType == 'after' ? true : null,
+    );
+    state = updated;
+    if (!_loadedWorkerJobRecord) await _saveToCache(updated);
+    ref.invalidate(workerJobsProvider);
+    ref.invalidate(customerJobsProvider);
+  }
+
   Future<void> markAfterPhotoAndComplete() async {
     if (state == null) return;
     await _updateServerStatus('COMPLETED');
@@ -394,15 +459,59 @@ class ActiveJobNotifier extends Notifier<ActiveJob?> {
     await _updateServerStatus('CUSTOMER_CONFIRMED');
   }
 
-  Future<void> submitReview({required bool isClient}) async {
-    if (state == null) return;
-    final updated = state!.copyWith(
-      clientReviewed: isClient ? true : state!.clientReviewed,
-      workerReviewed: !isClient ? true : state!.workerReviewed,
-      status: isClient ? JobStatus.reviewed : state!.status,
+  Future<({String status, bool quarantined})> submitReview({
+    required bool isClient,
+    required int rating,
+    List<String> behaviorTags = const [],
+    String? comment,
+  }) async {
+    final job = state;
+    if (job == null) throw StateError('There is no active job to review.');
+    if ((isClient && job.clientReviewed) || (!isClient && job.workerReviewed)) {
+      throw StateError('You have already submitted a rating for this job.');
+    }
+
+    final trimmedComment = comment?.trim();
+    late final Response<dynamic> response;
+    try {
+      response = await ref.read(dioProvider).post(
+        '/jobs/${job.id}/reviews',
+        data: {
+          'rating': rating,
+          'behaviorTags': behaviorTags,
+          if (trimmedComment != null && trimmedComment.isNotEmpty)
+            'comment': trimmedComment,
+        },
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 409) {
+        final synced = job.copyWith(
+          clientReviewed: isClient ? true : job.clientReviewed,
+          workerReviewed: !isClient ? true : job.workerReviewed,
+          status: isClient ? JobStatus.reviewed : job.status,
+        );
+        state = synced;
+        if (!_loadedWorkerJobRecord) await _saveToCache(synced);
+      }
+      rethrow;
+    }
+    final responseData = response.data;
+    final reviewStatus = responseData is Map
+        ? responseData['status']?.toString() ?? 'PUBLISHED'
+        : 'PUBLISHED';
+    final quarantined = responseData is Map && responseData['quarantined'] == true;
+
+    final updated = job.copyWith(
+      clientReviewed: isClient ? true : job.clientReviewed,
+      workerReviewed: !isClient ? true : job.workerReviewed,
+      status: isClient ? JobStatus.reviewed : job.status,
     );
     state = updated;
-    await _saveToCache(updated);
+    if (!_loadedWorkerJobRecord) await _saveToCache(updated);
+    ref.invalidate(workerJobsProvider);
+    ref.invalidate(customerJobsProvider);
+    ref.invalidate(customerRequestsProvider);
+    return (status: reviewStatus, quarantined: quarantined);
   }
 
   Future<void> clearJob() async {

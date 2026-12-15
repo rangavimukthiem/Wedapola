@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/providers/app_mode_provider.dart';
@@ -8,6 +8,7 @@ import '../../features/home/presentation/customer_home_screen.dart';
 import '../../features/jobs/presentation/active_job_screen.dart';
 import '../../features/jobs/presentation/post_job_screen.dart';
 import '../../features/worker/presentation/worker_kyc_screen.dart';
+import '../../features/worker/presentation/worker_monetization_screen.dart';
 import '../../features/auth/presentation/profile_setup_screen.dart';
 import '../../features/home/presentation/home_hub_screen.dart';
 
@@ -16,7 +17,10 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(authStateProvider, (previous, next) {
     refreshListenable.refresh();
   });
-  ref.listen(appModeProvider, (previous, next) {
+  ref.listen<AppRole>(appModeProvider.select((mode) => mode.role), (
+    previous,
+    next,
+  ) {
     refreshListenable.refresh();
   });
 
@@ -57,6 +61,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/worker-kyc',
         builder: (context, state) => const WorkerKycScreen(),
+      ),
+      GoRoute(
+        path: '/worker-plans',
+        builder: (context, state) => const WorkerMonetizationScreen(),
       ),
     ],
   );

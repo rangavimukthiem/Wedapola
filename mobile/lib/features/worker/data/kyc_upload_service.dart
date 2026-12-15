@@ -17,6 +17,7 @@ Future<Response<dynamic>> uploadKycDocument({
       final healthUri = Uri.parse(dio.options.baseUrl).resolve('/health');
       await dio.getUri<void>(healthUri);
 
+      final mimeType = kycImageMimeType(image);
       final response = await dio.post(
         '/kyc/upload',
         data: FormData.fromMap({
@@ -24,6 +25,7 @@ Future<Response<dynamic>> uploadKycDocument({
           'file': await MultipartFile.fromFile(
             image.path,
             filename: image.name,
+            contentType: mimeType == null ? null : DioMediaType.parse(mimeType),
           ),
         }),
       );
@@ -65,4 +67,16 @@ bool _isRetryable(DioException error) {
     case DioExceptionType.unknown:
       return false;
   }
+}
+
+String? kycImageMimeType(XFile image) {
+  final raw = image.mimeType?.toLowerCase();
+  if (raw == 'image/jpg' || raw == 'image/jpeg') return 'image/jpeg';
+  if (raw == 'image/png' || raw == 'image/webp') return raw;
+
+  final path = (image.name.isNotEmpty ? image.name : image.path).toLowerCase();
+  if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+  if (path.endsWith('.png')) return 'image/png';
+  if (path.endsWith('.webp')) return 'image/webp';
+  return null;
 }

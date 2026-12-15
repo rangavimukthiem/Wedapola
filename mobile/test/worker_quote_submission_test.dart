@@ -100,19 +100,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Request Quote'));
+    await tester.ensureVisible(find.text('Send Quotation'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Request Quote'));
+    await tester.tap(find.text('Send Quotation'));
     await tester.pumpAndSettle();
-    expect(find.text('Send Quote'), findsOneWidget);
+    expect(find.text('Send quotation for #42'), findsOneWidget);
 
-    await tester.tap(find.text('Send Quote'));
+    await tester.tap(find.text('Send Quotation').last);
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Send Quote'), findsNothing);
+    expect(find.text('Send quotation for #42'), findsNothing);
     expect(find.text('✓ Quote Sent'), findsOneWidget);
-    expect(find.text('Quote sent successfully.'), findsOneWidget);
+    expect(find.text('Quotation sent successfully.'), findsOneWidget);
   });
 }
 

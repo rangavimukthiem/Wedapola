@@ -9,6 +9,23 @@ enum JobStatus {
   reviewed,
 }
 
+JobStatus jobStatusFromServer(
+  String? status, {
+  JobStatus fallback = JobStatus.accepted,
+}) {
+  return switch (status) {
+    'REQUESTED' || 'QUOTED' => JobStatus.openForQuotes,
+    'ACCEPTED' => JobStatus.accepted,
+    'TECHNICIAN_ON_THE_WAY' => JobStatus.onTheWay,
+    'ARRIVED' => JobStatus.arrived,
+    'IN_PROGRESS' => JobStatus.inProgress,
+    'COMPLETED' => JobStatus.pendingPayment,
+    'CUSTOMER_CONFIRMED' => JobStatus.completed,
+    'REVIEWED' => JobStatus.reviewed,
+    _ => fallback,
+  };
+}
+
 extension JobStatusX on JobStatus {
   String get label {
     switch (this) {
@@ -23,7 +40,7 @@ extension JobStatusX on JobStatus {
       case JobStatus.inProgress:
         return 'Work In Progress';
       case JobStatus.pendingPayment:
-        return 'Pending Payment';
+        return 'Pending Confirmation & Payment';
       case JobStatus.completed:
         return 'Completed';
       case JobStatus.reviewed:
@@ -190,6 +207,8 @@ class WorkerJobRecord {
   final DateTime? createdAt;
   final DateTime? startedAt;
   final bool afterPhotoUploaded;
+  final bool clientReviewed;
+  final bool workerReviewed;
 
   const WorkerJobRecord({
     required this.id,
@@ -208,21 +227,17 @@ class WorkerJobRecord {
     required this.createdAt,
     required this.startedAt,
     required this.afterPhotoUploaded,
+    this.clientReviewed = false,
+    this.workerReviewed = false,
   });
 
   bool get isCompleted =>
       const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
   bool get isCancelledOrDisputed =>
       const {'CANCELLED', 'DISPUTED'}.contains(status);
+  bool get isActive => !isCompleted && !isCancelledOrDisputed;
 
-  JobStatus get jobStatus => switch (status) {
-    'TECHNICIAN_ON_THE_WAY' => JobStatus.onTheWay,
-    'ARRIVED' => JobStatus.arrived,
-    'IN_PROGRESS' => JobStatus.inProgress,
-    'COMPLETED' || 'CUSTOMER_CONFIRMED' => JobStatus.completed,
-    'REVIEWED' => JobStatus.reviewed,
-    _ => JobStatus.accepted,
-  };
+  JobStatus get jobStatus => jobStatusFromServer(status);
 
   ActiveJob toActiveJob() => ActiveJob(
     id: id,
@@ -240,6 +255,8 @@ class WorkerJobRecord {
     baseQuoteTotal: agreedTotal,
     afterPhotoUploaded: afterPhotoUploaded,
     startedAt: startedAt,
+    clientReviewed: clientReviewed,
+    workerReviewed: workerReviewed,
   );
 
   static bool _jsonBool(dynamic value) =>
@@ -263,6 +280,88 @@ class WorkerJobRecord {
         createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
         startedAt: DateTime.tryParse(json['started_time']?.toString() ?? ''),
         afterPhotoUploaded: _jsonBool(json['after_photo_uploaded']),
+        clientReviewed: _jsonBool(json['client_reviewed']),
+        workerReviewed: _jsonBool(json['worker_reviewed']),
+      );
+}
+
+class CustomerJobRecord {
+  final int id;
+  final int requestId;
+  final String status;
+  final String startPin;
+  final String workerName;
+  final String workerPhone;
+  final double agreedTotal;
+  final DateTime? createdAt;
+  final DateTime? startedAt;
+  final bool afterPhotoUploaded;
+  final bool clientReviewed;
+  final bool workerReviewed;
+
+  const CustomerJobRecord({
+    required this.id,
+    required this.requestId,
+    required this.status,
+    required this.startPin,
+    required this.workerName,
+    required this.workerPhone,
+    required this.agreedTotal,
+    this.createdAt,
+    this.startedAt,
+    this.afterPhotoUploaded = false,
+    this.clientReviewed = false,
+    this.workerReviewed = false,
+  });
+
+  bool get isCompleted =>
+      const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
+  bool get isCancelledOrDisputed =>
+      const {'CANCELLED', 'DISPUTED'}.contains(status);
+  bool get isActive => !isCompleted && !isCancelledOrDisputed;
+
+  JobStatus get jobStatus => jobStatusFromServer(status);
+
+  ActiveJob toActiveJob({CustomerRequest? request}) => ActiveJob(
+    id: id,
+    categoryName: request?.categoryName ?? 'Service job',
+    description: request?.description ?? 'Booked service job #$id',
+    status: jobStatus,
+    equipmentProvided: false,
+    nearHazard: false,
+    startPin: startPin,
+    clientName: 'You (Client)',
+    clientPhone: '',
+    locationLabel: request?.locationLabel ?? '',
+    latitude: 0,
+    longitude: 0,
+    workerName: workerName,
+    workerPhone: workerPhone,
+    baseQuoteTotal: agreedTotal,
+    afterPhotoUploaded: afterPhotoUploaded,
+    startedAt: startedAt,
+    clientReviewed: clientReviewed,
+    workerReviewed: workerReviewed,
+    startDate: request?.startDate,
+    endDate: request?.endDate,
+  );
+
+  factory CustomerJobRecord.fromJson(Map<String, dynamic> json) =>
+      CustomerJobRecord(
+        id: int.tryParse('${json['id'] ?? 0}') ?? 0,
+        requestId: int.tryParse('${json['request_id'] ?? 0}') ?? 0,
+        status: json['status']?.toString() ?? 'ACCEPTED',
+        startPin: json['start_pin']?.toString() ?? '',
+        workerName: json['technician_name']?.toString() ?? 'Worker',
+        workerPhone: json['technician_phone']?.toString() ?? '',
+        agreedTotal: double.tryParse('${json['agreed_total'] ?? 0}') ?? 0,
+        createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+        startedAt: DateTime.tryParse(json['started_time']?.toString() ?? ''),
+        afterPhotoUploaded:
+            json['after_photo_key'] != null &&
+            json['after_photo_key'].toString().isNotEmpty,
+        clientReviewed: WorkerJobRecord._jsonBool(json['client_reviewed']),
+        workerReviewed: WorkerJobRecord._jsonBool(json['worker_reviewed']),
       );
 }
 
@@ -272,6 +371,10 @@ class CustomerRequest {
   final String description;
   final String status;
   final String locationLabel;
+  final double latitude;
+  final double longitude;
+  final bool equipmentProvided;
+  final bool nearHazard;
   final DateTime? createdAt;
   final DateTime? startDate;
   final DateTime? endDate;
@@ -283,11 +386,40 @@ class CustomerRequest {
     required this.description,
     required this.status,
     required this.locationLabel,
+    this.latitude = 0,
+    this.longitude = 0,
+    this.equipmentProvided = false,
+    this.nearHazard = false,
     this.createdAt,
     this.startDate,
     this.endDate,
     this.isExpired = false,
   });
+
+  bool get canAcceptQuotes =>
+      !isExpired && (status == 'REQUESTED' || status == 'QUOTED');
+  bool get isCompleted =>
+      const {'COMPLETED', 'CUSTOMER_CONFIRMED', 'REVIEWED'}.contains(status);
+  bool get isCancelledOrDisputed =>
+      isExpired || const {'CANCELLED', 'DISPUTED'}.contains(status);
+  bool get isActive => !isCompleted && !isCancelledOrDisputed;
+
+  ActiveJob toActiveJob() => ActiveJob(
+    id: id,
+    categoryName: categoryName,
+    description: description,
+    status: jobStatusFromServer(status, fallback: JobStatus.openForQuotes),
+    equipmentProvided: equipmentProvided,
+    nearHazard: nearHazard,
+    startPin: '',
+    clientName: 'You (Client)',
+    clientPhone: '',
+    locationLabel: locationLabel,
+    latitude: latitude,
+    longitude: longitude,
+    startDate: startDate,
+    endDate: endDate,
+  );
 
   String get statusLabel {
     if (isExpired) return 'Expired';
@@ -308,6 +440,16 @@ class CustomerRequest {
       description: json['description']?.toString() ?? '',
       status: json['status']?.toString() ?? 'REQUESTED',
       locationLabel: json['location_label']?.toString() ?? '',
+      latitude: double.tryParse('${json['latitude'] ?? 0}') ?? 0,
+      longitude: double.tryParse('${json['longitude'] ?? 0}') ?? 0,
+      equipmentProvided:
+          json['equipment_provided'] == true ||
+          json['equipment_provided'] == 1 ||
+          json['equipment_provided']?.toString() == '1',
+      nearHazard:
+          json['near_hazard'] == true ||
+          json['near_hazard'] == 1 ||
+          json['near_hazard']?.toString() == '1',
       startDate: DateTime.tryParse(json['start_date']?.toString() ?? ''),
       endDate: DateTime.tryParse(json['end_date']?.toString() ?? ''),
       isExpired:
@@ -342,6 +484,7 @@ class ActiveJob {
   final double pendingExtraCost;
   final String? pendingExtraReason;
   final double approvedExtraCost;
+  final bool beforePhotoUploaded;
   final bool afterPhotoUploaded;
   final DateTime? startedAt;
   final List<QuoteItem> quotes;
@@ -371,6 +514,7 @@ class ActiveJob {
     this.pendingExtraCost = 0,
     this.pendingExtraReason,
     this.approvedExtraCost = 0,
+    this.beforePhotoUploaded = false,
     this.afterPhotoUploaded = false,
     this.startedAt,
     this.quotes = const [],
@@ -396,6 +540,7 @@ class ActiveJob {
     String? pendingExtraReason,
     bool clearPendingExtra = false,
     double? approvedExtraCost,
+    bool? beforePhotoUploaded,
     bool? afterPhotoUploaded,
     DateTime? startedAt,
     List<QuoteItem>? quotes,
@@ -433,6 +578,7 @@ class ActiveJob {
           ? null
           : (pendingExtraReason ?? this.pendingExtraReason),
       approvedExtraCost: approvedExtraCost ?? this.approvedExtraCost,
+      beforePhotoUploaded: beforePhotoUploaded ?? this.beforePhotoUploaded,
       afterPhotoUploaded: afterPhotoUploaded ?? this.afterPhotoUploaded,
       startedAt: startedAt ?? this.startedAt,
       quotes: quotes ?? this.quotes,
@@ -464,6 +610,7 @@ class ActiveJob {
     'pendingExtraCost': pendingExtraCost,
     'pendingExtraReason': pendingExtraReason,
     'approvedExtraCost': approvedExtraCost,
+    'beforePhotoUploaded': beforePhotoUploaded,
     'afterPhotoUploaded': afterPhotoUploaded,
     'startedAt': startedAt?.toIso8601String(),
     'quotes': quotes.map((q) => q.toJson()).toList(),
@@ -496,6 +643,7 @@ class ActiveJob {
     pendingExtraCost: (json['pendingExtraCost'] ?? 0).toDouble(),
     pendingExtraReason: json['pendingExtraReason'],
     approvedExtraCost: (json['approvedExtraCost'] ?? 0).toDouble(),
+    beforePhotoUploaded: json['beforePhotoUploaded'] ?? false,
     afterPhotoUploaded: json['afterPhotoUploaded'] ?? false,
     startedAt: json['startedAt'] != null
         ? DateTime.tryParse(json['startedAt'])

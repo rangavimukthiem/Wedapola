@@ -53,7 +53,13 @@ export class UserService {
         if (userRows.length === 0) throw new Error('User not found');
         const user = userRows[0];
 
-        const [customerRows]: any = await pool.execute('SELECT * FROM customer_profiles WHERE user_id = ? LIMIT 1', [userId]);
+        const [customerRows]: any = await pool.execute(
+            `SELECT cp.*,
+                    (SELECT COUNT(*) FROM reviews r WHERE r.target_id = cp.user_id AND r.reviewer_role = 'TECHNICIAN' AND r.status = 'PUBLISHED') AS total_reviews
+             FROM customer_profiles cp
+             WHERE cp.user_id = ? LIMIT 1`,
+            [userId]
+        );
         const [workerRows]: any = await pool.execute('SELECT * FROM technician_profiles WHERE user_id = ? LIMIT 1', [userId]);
         const customerProfile = customerRows[0] || null;
         const workerProfile = workerRows[0] || null;

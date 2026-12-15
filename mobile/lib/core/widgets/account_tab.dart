@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../network/api_client.dart';
+import '../network/api_error.dart';
 import '../../features/auth/providers/app_mode_provider.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import 'account_avatar_button.dart';
@@ -40,6 +41,18 @@ class AccountTab extends ConsumerWidget {
                 onTap: () => showRoleSwitchAction(context, ref),
               ),
               const Divider(height: 1, indent: 56),
+              if (isSignedIn) ...[
+                ListTile(
+                  leading: const Icon(Icons.bolt_rounded),
+                  title: const Text('Credits, Boosts & Plans'),
+                  subtitle: const Text(
+                    'Quote bundles, featured search boosts, and monthly plans',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/worker-plans'),
+                ),
+                const Divider(height: 1, indent: 56),
+              ],
               ListTile(
                 leading: const Icon(Icons.translate_rounded),
                 title: const Text('Language'),
@@ -112,13 +125,10 @@ class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
         ref.invalidate(userProfileProvider);
         _showMessage('Name updated.');
       }
-    } on DioException catch (error) {
+    } catch (error) {
       if (mounted) {
-        final data = error.response?.data;
         _showMessage(
-          data is Map && data['error'] is String
-              ? data['error'] as String
-              : 'Could not update your name.',
+          formatApiError(error, fallback: 'Could not update your name.'),
         );
       }
     } finally {
@@ -161,23 +171,136 @@ class _AccountProfileCardState extends ConsumerState<_AccountProfileCard> {
             icon: const Icon(Icons.refresh_rounded),
           ),
         ),
-        data: (profile) => ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          leading: AccountAvatarButton(key: ValueKey(profile.email)),
-          title: Text(profile.name.isNotEmpty ? profile.name : 'Your name'),
-          subtitle: Text(profile.email.isNotEmpty ? profile.email : 'Email address unavailable'),
-          trailing: _saving
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : IconButton(
-                  tooltip: 'Edit name',
-                  onPressed: () => _editName(profile.name),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
+        data: (profile) => Column(
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 8,
+              ),
+              leading: AccountAvatarButton(key: ValueKey(profile.email)),
+              title: Text(profile.name.isNotEmpty ? profile.name : 'Your name'),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    profile.email.isNotEmpty
+                        ? profile.email
+                        : 'Email address unavailable',
+                  ),
+                  if (profile.phone.isNotEmpty)
+                    Text(
+                      profile.phone,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                ],
+              ),
+              trailing: _saving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : IconButton(
+                      tooltip: 'Edit name',
+                      onPressed: () => _editName(profile.name),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _RatingMetricTile(
+                      label: 'Customer rating',
+                      rating: profile.customerRating,
+                      totalReviews: profile.customerTotalReviews,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _RatingMetricTile(
+                      label: 'Worker rating',
+                      rating: profile.workerRating,
+                      totalReviews: profile.workerTotalReviews,
+                      completedJobs: profile.workerCompletedJobs,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _RatingMetricTile extends StatelessWidget {
+  const _RatingMetricTile({
+    required this.label,
+    required this.rating,
+    required this.totalReviews,
+    this.completedJobs,
+  });
+
+  final String label;
+  final double? rating;
+  final int totalReviews;
+  final int? completedJobs;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasRating = rating != null && (totalReviews > 0 || rating! > 0);
+    final ratingText = hasRating ? rating!.toStringAsFixed(1) : '—';
+    final detailText = totalReviews > 0
+        ? '$totalReviews ${totalReviews == 1 ? 'review' : 'reviews'}'
+              '${completedJobs != null && completedJobs! > 0 ? ' • $completedJobs jobs' : ''}'
+        : completedJobs != null && completedJobs! > 0
+        ? '$completedJobs jobs'
+        : 'No reviews yet';
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.star_rounded, color: Colors.amber, size: 20),
+              const SizedBox(width: 4),
+              Text(
+                ratingText,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            detailText,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }
