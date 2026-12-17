@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/ads/contact_interstitial.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/utils/auto_refresh.dart';
 import '../../auth/providers/app_mode_provider.dart';
+import '../../worker/providers/monetization_provider.dart';
 import '../data/job_models.dart';
 import '../providers/active_job_provider.dart';
 
@@ -24,6 +26,8 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
   int _selectedStars = 5;
   int? _acceptingQuoteId;
   bool _updatingJob = false;
+  bool _revealingContact = false;
+  final Set<String> _revealedContacts = {};
   String? _uploadingPhotoType;
   final Set<String> _selectedTags = {'⏱️ On Time • වේලාවට පැමිණියා'};
   late final AutoRefreshController _autoRefresh;
@@ -80,6 +84,22 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
       }
     } finally {
       if (mounted) setState(() => _acceptingQuoteId = null);
+    }
+  }
+
+  Future<void> _revealContact(ActiveJob job, bool isWorker) async {
+    final key = '${job.id}:${isWorker ? 'worker' : 'client'}';
+    if (_revealingContact || _revealedContacts.contains(key)) return;
+    setState(() => _revealingContact = true);
+    try {
+      final hasWorkerSubscription =
+          isWorker &&
+          (ref.read(workerWalletProvider).asData?.value.hasActiveSubscription ??
+              false);
+      if (!hasWorkerSubscription) await showContactInterstitial();
+      if (mounted) setState(() => _revealedContacts.add(key));
+    } finally {
+      if (mounted) setState(() => _revealingContact = false);
     }
   }
 
@@ -292,7 +312,15 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
           children: [
             _buildStatusHeader(context, job, isWorker),
             const SizedBox(height: 14),
-            _buildDetailsCard(job, isWorker),
+            _buildDetailsCard(
+              job,
+              isWorker,
+              contactRevealed: _revealedContacts.contains(
+                '${job.id}:${isWorker ? 'worker' : 'client'}',
+              ),
+              revealingContact: _revealingContact,
+              onRevealContact: () => _revealContact(job, isWorker),
+            ),
             const SizedBox(height: 14),
             _buildStageBody(context, job, isWorker, quotesAsync),
           ],
@@ -379,7 +407,13 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
     );
   }
 
-  Widget _buildDetailsCard(ActiveJob job, bool isWorker) {
+  Widget _buildDetailsCard(
+    ActiveJob job,
+    bool isWorker, {
+    required bool contactRevealed,
+    required bool revealingContact,
+    required Future<void> Function() onRevealContact,
+  }) {
     final contactName = isWorker
         ? job.clientName
         : (job.workerName ?? 'Awaiting Worker');
@@ -419,7 +453,27 @@ class _ActiveJobScreenState extends ConsumerState<ActiveJobScreen> {
               ],
             ),
             if (job.status.index >= JobStatus.accepted.index &&
-                contactPhone.isNotEmpty) ...[
+                contactPhone.isNotEmpty && !contactRevealed) ...[
+              const Divider(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: revealingContact ? null : onRevealContact,
+                  icon: revealingContact
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.contact_phone_rounded),
+                  label: Text(
+                    revealingContact ? 'Loading ad...' : 'View contact details',
+                  ),
+                ),
+              ),
+            ],
+            if (job.status.index >= JobStatus.accepted.index &&
+                contactPhone.isNotEmpty && contactRevealed) ...[
               const Divider(height: 24),
               Row(
                 children: [

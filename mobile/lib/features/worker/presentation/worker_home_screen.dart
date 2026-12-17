@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/ads/ad_banner_slot.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/location/location_service.dart';
@@ -419,10 +418,6 @@ class _WorkerHomeScreenState extends ConsumerState<WorkerHomeScreen> {
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_selectedTabIndex == 0 &&
-              workerWallet != null &&
-              !workerWallet.hasActiveSubscription)
-            const AdBannerSlot(),
           NavigationBar(
             selectedIndex: _selectedTabIndex,
             onDestinationSelected: (index) {
