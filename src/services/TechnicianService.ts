@@ -140,21 +140,30 @@ export class TechnicianService {
     async findNearby(categoryId: number, latitude: number, longitude: number, maxDistanceKm: number = 20) {
         try {
             const query = `
-                SELECT t.id, t.user_id, t.name, t.bio, t.rating, t.total_reviews, t.completed_jobs_count,
-                       t.verification_status, t.latitude, t.longitude, t.service_radius,
-                       (6371 * acos(cos(radians(?)) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(?)) + sin(radians(?)) * sin(radians(t.latitude)))) AS distance
+                SELECT t.id, t.user_id, t.name, t.avatar_url, t.bio, t.rating, t.total_reviews, t.completed_jobs_count,
+                       t.verification_status, t.police_report_status, t.latitude, t.longitude, t.service_radius,
+                       (t.featured_until IS NOT NULL AND t.featured_until > NOW()) AS is_featured,
+                       (t.subscription_expires_at IS NOT NULL AND t.subscription_expires_at > NOW()) AS is_subscribed,
+                       (6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(?)) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(?)) + sin(radians(?)) * sin(radians(t.latitude)))))) AS distance
                 FROM technician_profiles t
                 JOIN technician_services ts ON t.id = ts.technician_id
                 WHERE ts.category_id = ? 
                 AND t.verification_status IN ('BASIC_VERIFIED', 'TRUSTED', 'PRO')
                 AND t.is_available = TRUE
                 HAVING distance <= t.service_radius AND distance <= ?
-                ORDER BY distance ASC
+                ORDER BY is_featured DESC, is_subscribed DESC,
+                         (CASE t.verification_status WHEN 'PRO' THEN 3 WHEN 'TRUSTED' THEN 2 ELSE 1 END) DESC,
+                         distance ASC, t.rating DESC
             `;
 
             const [rows]: any = await pool.execute(query, [latitude, longitude, latitude, categoryId, maxDistanceKm]);
             if (rows && rows.length > 0) {
-                return rows;
+                return rows.map((row: any) => ({
+                    ...row,
+                    is_featured: Boolean(Number(row.is_featured)),
+                    is_subscribed: Boolean(Number(row.is_subscribed)),
+                    distance: row.distance !== null ? Math.round(row.distance * 10) / 10 : null
+                }));
             }
         } catch (err) {
             console.warn('Database query failed in findNearby, falling back to cached sample data:', err);
@@ -177,42 +186,48 @@ export class TechnicianService {
 
         try {
             let whereClauses: string[] = ["t.is_available = TRUE"];
-            let queryParams: any[] = [];
+            let selectParams: any[] = [];
+            let whereParams: any[] = [];
+            let havingParams: any[] = [];
 
             if (verificationStatus) {
                 whereClauses.push("t.verification_status = ?");
-                queryParams.push(verificationStatus);
+                whereParams.push(verificationStatus);
             } else {
                 whereClauses.push("t.verification_status IN ('BASIC_VERIFIED', 'TRUSTED', 'PRO')");
             }
 
             if (categoryId) {
                 whereClauses.push("ts.category_id = ?");
-                queryParams.push(categoryId);
+                whereParams.push(categoryId);
             }
 
             if (search && search.trim() !== '') {
                 whereClauses.push("(t.name LIKE ? OR t.bio LIKE ? OR sc.name_en LIKE ? OR sc.name_si LIKE ?)");
                 const searchPattern = `%${search.trim()}%`;
-                queryParams.push(searchPattern, searchPattern, searchPattern, searchPattern);
+                whereParams.push(searchPattern, searchPattern, searchPattern, searchPattern);
             }
 
             let distanceSelect = "NULL AS distance";
-            let distanceOrderBy = "is_featured DESC, t.rating DESC, t.completed_jobs_count DESC";
+            let distanceOrderBy = "is_featured DESC, is_subscribed DESC, trust_rank DESC, t.rating DESC, t.completed_jobs_count DESC";
             let havingClause = "";
 
             if (latitude !== undefined && longitude !== undefined && !isNaN(latitude) && !isNaN(longitude)) {
-                distanceSelect = `(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(${latitude})) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(${longitude})) + sin(radians(${latitude})) * sin(radians(t.latitude)))))) AS distance`;
-                havingClause = `HAVING distance <= ${maxDistanceKm}`;
-                // Featured placement promotes verified workers already matching customer filters & radius.
-                distanceOrderBy = "is_featured DESC, distance ASC, t.rating DESC, t.completed_jobs_count DESC";
+                const safeRadius = Number.isFinite(Number(maxDistanceKm)) ? Math.min(200, Math.max(1, Number(maxDistanceKm))) : 50;
+                distanceSelect = `(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(?)) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(?)) + sin(radians(?)) * sin(radians(t.latitude)))))) AS distance`;
+                selectParams.push(latitude, longitude, latitude);
+                havingClause = `HAVING distance <= ?`;
+                havingParams.push(safeRadius);
+                // Trust subscribers & featured workers get a search boost while keeping local distance relevance.
+                distanceOrderBy = "is_featured DESC, is_subscribed DESC, trust_rank DESC, distance ASC, t.rating DESC, t.completed_jobs_count DESC";
             }
 
             const query = `
                 SELECT 
                     t.id, t.user_id, t.name, t.avatar_url, t.bio, t.rating, t.total_reviews,
-                    t.completed_jobs_count, t.verification_status, t.latitude, t.longitude, 
-                    t.service_radius, t.is_available,
+                    t.completed_jobs_count, t.verification_status, t.police_report_status,
+                    t.latitude, t.longitude, t.service_radius, t.is_available,
+                    (CASE t.verification_status WHEN 'PRO' THEN 3 WHEN 'TRUSTED' THEN 2 ELSE 1 END) AS trust_rank,
                     (MAX(t.featured_until) IS NOT NULL AND MAX(t.featured_until) > NOW()) AS is_featured,
                     MAX(t.featured_until) AS featured_until,
                     (MAX(t.subscription_expires_at) IS NOT NULL AND MAX(t.subscription_expires_at) > NOW()) AS is_subscribed,
@@ -231,7 +246,7 @@ export class TechnicianService {
                 ORDER BY ${distanceOrderBy}
             `;
 
-            const [rows]: any = await pool.execute(query, queryParams);
+            const [rows]: any = await pool.execute(query, [...selectParams, ...whereParams, ...havingParams]);
             if (rows && rows.length > 0) {
                 return rows.map((row: any) => ({
                     ...row,

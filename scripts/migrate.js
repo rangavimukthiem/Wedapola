@@ -157,6 +157,30 @@ async function migrate() {
       [starterCredits]
     );
 
+    const indexes = [
+      ['technician_profiles', 'idx_tech_search', '(verification_status, is_available, featured_until, subscription_expires_at)'],
+      ['service_requests', 'idx_req_discovery', '(status, end_date, latitude, longitude)'],
+      ['service_requests', 'idx_req_customer', '(customer_id, created_at)'],
+      ['quotes', 'idx_quotes_req_tech', '(request_id, technician_id)'],
+      ['jobs', 'idx_jobs_customer', '(customer_id, status, created_at)'],
+      ['jobs', 'idx_jobs_tech', '(technician_id, status, created_at)'],
+      ['notifications', 'idx_notif_user', '(user_id, is_read, created_at)'],
+      ['monetization_transactions', 'idx_monetization_tx', '(technician_id, status, created_at)'],
+    ];
+    for (const [tableName, indexName, columnsSql] of indexes) {
+      const [existingIndex] = await connection.execute(
+        `SELECT COUNT(*) AS count
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?`,
+        [database, tableName, indexName]
+      );
+      if (existingIndex[0].count === 0) {
+        await connection.query(
+          `CREATE INDEX ${indexName} ON ${tableName} ${columnsSql}`
+        );
+      }
+    }
+
     console.log(`Database schema and seed data applied to "${database}".`);
   } finally {
     await connection.end();

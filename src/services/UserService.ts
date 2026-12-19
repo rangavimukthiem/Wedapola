@@ -60,13 +60,25 @@ export class UserService {
              WHERE cp.user_id = ? LIMIT 1`,
             [userId]
         );
-        const [workerRows]: any = await pool.execute('SELECT * FROM technician_profiles WHERE user_id = ? LIMIT 1', [userId]);
+        const [workerRows]: any = await pool.execute(
+            `SELECT tp.*,
+                    (tp.subscription_expires_at IS NOT NULL AND tp.subscription_expires_at > NOW()) AS has_active_subscription,
+                    (tp.featured_until IS NOT NULL AND tp.featured_until > NOW()) AS is_featured
+             FROM technician_profiles tp
+             WHERE tp.user_id = ? LIMIT 1`,
+            [userId]
+        );
         const customerProfile = customerRows[0] || null;
         const workerProfile = workerRows[0] || null;
+        const hasActiveSubscription = Boolean(Number(workerProfile?.has_active_subscription || 0));
 
         return {
             ...user,
             capabilities: user.role === 'ADMIN' ? ['ADMIN'] : ['CLIENT', 'WORKER'],
+            isAdFree: hasActiveSubscription,
+            hasActiveSubscription,
+            subscriptionPlanCode: hasActiveSubscription ? (workerProfile?.subscription_plan_code || null) : null,
+            subscriptionExpiresAt: hasActiveSubscription ? (workerProfile?.subscription_expires_at || null) : null,
             profile: role === 'TECHNICIAN' ? workerProfile : customerProfile,
             customerProfile,
             workerProfile

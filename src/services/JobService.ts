@@ -133,17 +133,26 @@ export class JobService {
 
         const [quotes]: any = await pool.execute(
             `SELECT q.id, q.technician_id AS technicianId, tp.name AS technicianName,
-                    tp.phone AS technicianPhone,
+                    tp.phone AS technicianPhone, tp.avatar_url AS technicianAvatarUrl,
                     tp.verification_status AS kycBadge, tp.rating,
+                    tp.total_reviews AS totalReviews, tp.completed_jobs_count AS completedJobsCount,
+                    (tp.featured_until IS NOT NULL AND tp.featured_until > NOW()) AS isFeatured,
+                    (tp.subscription_expires_at IS NOT NULL AND tp.subscription_expires_at > NOW()) AS isSubscribed,
                     q.labor_cost AS laborCost, q.material_cost AS materialCost,
                     q.available_time AS availableTime, q.description AS notes
              FROM quotes q
              JOIN technician_profiles tp ON tp.id = q.technician_id
              WHERE q.request_id = ?
-             ORDER BY q.created_at DESC`,
+             ORDER BY isFeatured DESC, isSubscribed DESC,
+                      (CASE tp.verification_status WHEN 'PRO' THEN 3 WHEN 'TRUSTED' THEN 2 ELSE 1 END) DESC,
+                      tp.rating DESC, q.created_at DESC`,
             [requestId]
         );
-        return quotes;
+        return quotes.map((q: any) => ({
+            ...q,
+            isFeatured: Boolean(Number(q.isFeatured)),
+            isSubscribed: Boolean(Number(q.isSubscribed))
+        }));
     }
 
     async submitQuote(userId: number, requestId: number, data: any) {
@@ -248,41 +257,67 @@ export class JobService {
 
     async acceptQuote(userId: number, quoteId: number) {
         const customerId = await this.getCustomerProfileId(userId);
-        const [quotes]: any = await pool.execute('SELECT request_id, technician_id FROM quotes WHERE id = ?', [quoteId]);
-        if (quotes.length === 0) throw new Error('Quote not found');
-        const { request_id: requestId, technician_id: technicianId } = quotes[0];
-
-        const [requests]: any = await pool.execute(
-            'SELECT id FROM service_requests WHERE id = ? AND customer_id = ?',
-            [requestId, customerId]
-        );
-        if (requests.length === 0) throw new Error('Unauthorized');
-
-        await pool.execute('UPDATE quotes SET status = "ACCEPTED" WHERE id = ?', [quoteId]);
-        await pool.execute('UPDATE quotes SET status = "REJECTED" WHERE request_id = ? AND id != ?', [requestId, quoteId]);
-
+        const connection = await pool.getConnection();
+        let requestId = 0;
+        let technicianId = 0;
+        let jobId = 0;
         const startPin = String(Math.floor(1000 + Math.random() * 9000));
-        const [result]: any = await pool.execute(
-            'INSERT INTO jobs (request_id, quote_id, technician_id, customer_id, status, start_pin) VALUES (?, ?, ?, ?, ?, ?)',
-            [requestId, quoteId, technicianId, customerId, 'ACCEPTED', startPin]
-        );
-        const jobId = result.insertId;
 
-        await pool.execute('UPDATE service_requests SET status = "ACCEPTED" WHERE id = ?', [requestId]);
-        await pool.execute(
-            'INSERT INTO job_status_history (job_id, status, notes, changed_by) VALUES (?, ?, ?, ?)',
-            [jobId, 'ACCEPTED', 'Quote accepted by customer', userId]
-        );
+        try {
+            await connection.beginTransaction();
+            const [quotes]: any = await connection.execute(
+                'SELECT request_id, technician_id FROM quotes WHERE id = ? FOR UPDATE',
+                [quoteId]
+            );
+            if (quotes.length === 0) throw new Error('Quote not found');
+            requestId = Number(quotes[0].request_id);
+            technicianId = Number(quotes[0].technician_id);
+
+            const [requests]: any = await connection.execute(
+                'SELECT id, status FROM service_requests WHERE id = ? AND customer_id = ? FOR UPDATE',
+                [requestId, customerId]
+            );
+            if (requests.length === 0) throw new Error('Unauthorized');
+            if (!['REQUESTED', 'QUOTED'].includes(requests[0].status)) {
+                throw new Error('A worker has already been selected for this request');
+            }
+
+            await connection.execute('UPDATE quotes SET status = "ACCEPTED" WHERE id = ?', [quoteId]);
+            await connection.execute('UPDATE quotes SET status = "REJECTED" WHERE request_id = ? AND id != ?', [requestId, quoteId]);
+
+            const [result]: any = await connection.execute(
+                'INSERT INTO jobs (request_id, quote_id, technician_id, customer_id, status, start_pin) VALUES (?, ?, ?, ?, ?, ?)',
+                [requestId, quoteId, technicianId, customerId, 'ACCEPTED', startPin]
+            );
+            jobId = result.insertId;
+
+            await connection.execute('UPDATE service_requests SET status = "ACCEPTED" WHERE id = ?', [requestId]);
+            await connection.execute(
+                'INSERT INTO job_status_history (job_id, status, notes, changed_by) VALUES (?, ?, ?, ?)',
+                [jobId, 'ACCEPTED', 'Quote accepted by customer', userId]
+            );
+
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
 
         const [techRows]: any = await pool.execute('SELECT user_id FROM technician_profiles WHERE id = ?', [technicianId]);
         if (techRows.length > 0) {
-            await notificationService.sendNotification(
-                techRows[0].user_id,
-                'IN_APP',
-                'QUOTE_ACCEPTED',
-                'Quote Accepted!',
-                `Your quote for request #${requestId} was accepted. Job #${jobId} is now active.`
-            );
+            try {
+                await notificationService.sendNotification(
+                    techRows[0].user_id,
+                    'IN_APP',
+                    'QUOTE_ACCEPTED',
+                    'Quote Accepted!',
+                    `Your quote for request #${requestId} was accepted. Job #${jobId} is now active.`
+                );
+            } catch (notifyErr) {
+                console.warn('Quote accepted, but worker notification failed:', notifyErr);
+            }
         }
 
         return { jobId, startPin };

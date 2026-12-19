@@ -54,8 +54,13 @@ class QuoteItem {
   final int technicianId;
   final String technicianName;
   final String technicianPhone;
+  final String? technicianAvatarUrl;
   final String kycBadge;
   final double rating;
+  final int totalReviews;
+  final int completedJobsCount;
+  final bool isFeatured;
+  final bool isSubscribed;
   final double laborCost;
   final double materialCost;
   final String etaText;
@@ -66,8 +71,13 @@ class QuoteItem {
     required this.technicianId,
     required this.technicianName,
     required this.technicianPhone,
+    this.technicianAvatarUrl,
     required this.kycBadge,
     required this.rating,
+    this.totalReviews = 0,
+    this.completedJobsCount = 0,
+    this.isFeatured = false,
+    this.isSubscribed = false,
     required this.laborCost,
     required this.materialCost,
     required this.etaText,
@@ -81,8 +91,13 @@ class QuoteItem {
     'technicianId': technicianId,
     'technicianName': technicianName,
     'technicianPhone': technicianPhone,
+    'technicianAvatarUrl': technicianAvatarUrl,
     'kycBadge': kycBadge,
     'rating': rating,
+    'totalReviews': totalReviews,
+    'completedJobsCount': completedJobsCount,
+    'isFeatured': isFeatured,
+    'isSubscribed': isSubscribed,
     'laborCost': laborCost,
     'materialCost': materialCost,
     'etaText': etaText,
@@ -105,8 +120,13 @@ class QuoteItem {
       technicianId: int.tryParse('${json['technicianId'] ?? 0}') ?? 0,
       technicianName: json['technicianName']?.toString() ?? '',
       technicianPhone: json['technicianPhone']?.toString() ?? '',
+      technicianAvatarUrl: json['technicianAvatarUrl']?.toString(),
       kycBadge: json['kycBadge']?.toString() ?? 'BASIC_VERIFIED',
       rating: double.tryParse('${json['rating'] ?? 0}') ?? 0,
+      totalReviews: int.tryParse('${json['totalReviews'] ?? 0}') ?? 0,
+      completedJobsCount: int.tryParse('${json['completedJobsCount'] ?? 0}') ?? 0,
+      isFeatured: json['isFeatured'] == true || json['isFeatured'] == 1,
+      isSubscribed: json['isSubscribed'] == true || json['isSubscribed'] == 1,
       laborCost: double.tryParse('${json['laborCost'] ?? 0}') ?? 0,
       materialCost: double.tryParse('${json['materialCost'] ?? 0}') ?? 0,
       etaText: etaText,

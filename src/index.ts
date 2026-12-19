@@ -11,12 +11,14 @@ import jobRoutes from './routes/jobs';
 import adminRoutes from './routes/admin';
 import kycRoutes from './routes/kyc';
 import monetizationRoutes from './routes/monetization';
+import { createRateLimiter } from './middleware/rateLimit';
 
 dotenv.config();
 
 const app = express();
 const port = process.env.PORT || 3000;
 
+app.set('trust proxy', 1);
 app.use(cors());
 app.use(helmet({
     crossOriginResourcePolicy: false,
@@ -24,13 +26,20 @@ app.use(helmet({
 }));
 app.use(express.json());
 
+const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 60 });
+const inquiryLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 30 });
+const purchaseLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 30 });
+
 // API Routes
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/technicians/inquiry', inquiryLimiter);
 app.use('/api/technicians', technicianRoutes);
+app.use('/api/admin/login', authLimiter);
 app.use('/api/admin', adminRoutes);
 app.use('/api/kyc', kycRoutes);
+app.use('/api/monetization/purchase', purchaseLimiter);
 app.use('/api/monetization', monetizationRoutes);
 app.use('/api', jobRoutes);
 

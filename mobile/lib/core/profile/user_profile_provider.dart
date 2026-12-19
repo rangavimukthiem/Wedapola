@@ -16,6 +16,10 @@ class UserProfile {
     this.workerRating,
     this.workerTotalReviews = 0,
     this.workerCompletedJobs = 0,
+    this.isAdFree = false,
+    this.hasActiveSubscription = false,
+    this.subscriptionPlanCode,
+    this.subscriptionExpiresAt,
   });
 
   final String name;
@@ -31,7 +35,14 @@ class UserProfile {
   final double? workerRating;
   final int workerTotalReviews;
   final int workerCompletedJobs;
+  final bool isAdFree;
+  final bool hasActiveSubscription;
+  final String? subscriptionPlanCode;
+  final String? subscriptionExpiresAt;
 }
+
+bool _parseBool(dynamic value) =>
+    value == true || value == 1 || value?.toString() == '1';
 
 final userProfileProvider = FutureProvider<UserProfile>((ref) async {
   final response = await ref.read(dioProvider).get('/users/me');
@@ -45,6 +56,10 @@ final userProfileProvider = FutureProvider<UserProfile>((ref) async {
   final workerProfile = data['workerProfile'] is Map
       ? data['workerProfile'] as Map
       : null;
+  final hasActiveSubscription =
+      _parseBool(data['hasActiveSubscription']) ||
+      _parseBool(workerProfile?['has_active_subscription']);
+  final isAdFree = _parseBool(data['isAdFree']) || hasActiveSubscription;
   return UserProfile(
     name: profile['name']?.toString() ?? '',
     phone: profile['phone']?.toString() ?? '',
@@ -64,5 +79,13 @@ final userProfileProvider = FutureProvider<UserProfile>((ref) async {
         int.tryParse('${workerProfile?['total_reviews'] ?? 0}') ?? 0,
     workerCompletedJobs:
         int.tryParse('${workerProfile?['completed_jobs_count'] ?? 0}') ?? 0,
+    isAdFree: isAdFree,
+    hasActiveSubscription: hasActiveSubscription,
+    subscriptionPlanCode:
+        data['subscriptionPlanCode']?.toString() ??
+        workerProfile?['subscription_plan_code']?.toString(),
+    subscriptionExpiresAt:
+        data['subscriptionExpiresAt']?.toString() ??
+        workerProfile?['subscription_expires_at']?.toString(),
   );
 });

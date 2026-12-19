@@ -113,7 +113,9 @@ export class NotificationService {
             } else {
                 const [rows]: any = await pool.execute(
                     `SELECT t.id, t.user_id, t.name, t.phone,
-                            (t.priority_alerts_until IS NOT NULL AND t.priority_alerts_until > NOW()) AS has_priority_alerts,
+                            ((t.priority_alerts_until IS NOT NULL AND t.priority_alerts_until > NOW())
+                                OR (t.subscription_expires_at IS NOT NULL AND t.subscription_expires_at > NOW())) AS has_priority_alerts,
+                            (t.featured_until IS NOT NULL AND t.featured_until > NOW()) AS is_featured,
                             (6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(?)) * cos(radians(t.latitude)) * cos(radians(t.longitude) - radians(?)) + sin(radians(?)) * sin(radians(t.latitude)))))) AS distance_km
                      FROM technician_profiles t
                      JOIN technician_services ts ON t.id = ts.technician_id
@@ -121,7 +123,7 @@ export class NotificationService {
                        AND t.is_available = TRUE
                        AND t.verification_status IN ('BASIC_VERIFIED', 'TRUSTED', 'PRO')
                      HAVING distance_km <= t.service_radius
-                     ORDER BY has_priority_alerts DESC, t.rating DESC, distance_km ASC
+                     ORDER BY has_priority_alerts DESC, is_featured DESC, t.rating DESC, distance_km ASC
                      LIMIT 30`,
                     [latitude, longitude, latitude, categoryId]
                 );

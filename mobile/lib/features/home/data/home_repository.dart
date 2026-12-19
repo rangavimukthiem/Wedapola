@@ -32,6 +32,7 @@ class TechnicianItem {
   final String? avatarUrl;
   final String bio;
   final String verificationStatus;
+  final bool policeReportVerified;
   final double rating;
   final int totalReviews;
   final int completedJobsCount;
@@ -47,6 +48,7 @@ class TechnicianItem {
     this.avatarUrl,
     required this.bio,
     required this.verificationStatus,
+    this.policeReportVerified = false,
     required this.rating,
     required this.totalReviews,
     required this.completedJobsCount,
@@ -77,6 +79,7 @@ class TechnicianItem {
       bio: json['bio']?.toString() ?? '',
       verificationStatus:
           json['verification_status']?.toString() ?? 'BASIC_VERIFIED',
+      policeReportVerified: json['police_report_status']?.toString() == 'VERIFIED',
       rating: double.tryParse('${json['rating'] ?? 0}') ?? 0.0,
       totalReviews: int.tryParse('${json['total_reviews'] ?? 0}') ?? 0,
       completedJobsCount:

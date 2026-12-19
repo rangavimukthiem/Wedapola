@@ -321,6 +321,7 @@ DROP TEMPORARY TABLE service_category_seed;
 INSERT IGNORE INTO monetization_plans (
     code, type, name_en, name_si, description_en, price_lkr, credits_amount, boost_days, subscription_days, monthly_quote_limit, priority_alerts, display_order
 ) VALUES
+('TRUST_MONTHLY', 'SUBSCRIPTION', 'Trust Member Monthly', 'මාසික විශ්වාසනීය සාමාජිකත්වය', 'Ad-free experience across the app, higher search & job placement boost, priority alerts, and unlimited quotes for LKR 100/month.', 100.00, 0, 30, 30, NULL, TRUE, 0),
 ('CREDITS_10', 'CREDIT_BUNDLE', '10 Quote Credits', 'Quote ක්‍රෙඩිට් 10', 'Submit up to 10 customer quotes anytime with no expiry.', 450.00, 10, 0, 0, NULL, FALSE, 1),
 ('CREDITS_25', 'CREDIT_BUNDLE', '25 Quote Credits', 'Quote ක්‍රෙඩිට් 25', 'Most popular bundle for steady jobs (~LKR 38/quote).', 950.00, 25, 0, 0, NULL, FALSE, 2),
 ('CREDITS_60', 'CREDIT_BUNDLE', '60 Quote Credits', 'Quote ක්‍රෙඩිට් 60', 'High-volume bundle for busy teams (~LKR 32.50/quote).', 1950.00, 60, 0, 0, NULL, FALSE, 3),

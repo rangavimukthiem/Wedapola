@@ -3,39 +3,124 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-/// Shows a full screen ad before revealing a job contact when one is available.
-/// Contact access remains available if ads are disabled, unavailable, or fail.
-Future<void> showContactInterstitial() async {
-  final unitId = _interstitialUnitId;
-  if (unitId == null) return;
+/// Session-scoped interstitial controller:
+/// - Free users see at most ONE interstitial ad per app session.
+/// - Trust subscribers (`isAdFree: true`) never see interstitial ads.
+/// - Preloads in the background and times out cleanly if network/AdMob is slow.
+class ContactInterstitialController {
+  ContactInterstitialController._();
 
-  final completed = Completer<void>();
-  InterstitialAd.load(
-    adUnitId: unitId,
-    request: const AdRequest(),
-    adLoadCallback: InterstitialAdLoadCallback(
-      onAdLoaded: (ad) {
-        ad.fullScreenContentCallback = FullScreenContentCallback(
-          onAdDismissedFullScreenContent: (ad) {
+  static bool _shownThisSession = false;
+  static InterstitialAd? _preloadedAd;
+  static bool _isLoading = false;
+
+  static bool get hasShownThisSession => _shownThisSession;
+
+  @visibleForTesting
+  static void resetSessionForTest() {
+    _shownThisSession = false;
+    _isLoading = false;
+    _preloadedAd?.dispose();
+    _preloadedAd = null;
+  }
+
+  static Future<void> preload({bool isAdFree = false}) async {
+    if (isAdFree || _shownThisSession || _preloadedAd != null || _isLoading) {
+      return;
+    }
+    final unitId = _interstitialUnitId;
+    if (unitId == null) return;
+
+    _isLoading = true;
+    await InterstitialAd.load(
+      adUnitId: unitId,
+      request: const AdRequest(),
+      adLoadCallback: InterstitialAdLoadCallback(
+        onAdLoaded: (ad) {
+          _isLoading = false;
+          if (_shownThisSession) {
             ad.dispose();
-            if (!completed.isCompleted) completed.complete();
-          },
-          onAdFailedToShowFullScreenContent: (ad, error) {
+            return;
+          }
+          _preloadedAd?.dispose();
+          _preloadedAd = ad;
+        },
+        onAdFailedToLoad: (_) {
+          _isLoading = false;
+        },
+      ),
+    );
+  }
+
+  static Future<void> showOncePerSession({bool isAdFree = false}) async {
+    if (isAdFree || _shownThisSession) return;
+    final unitId = _interstitialUnitId;
+    if (unitId == null) return;
+
+    _shownThisSession = true;
+
+    final preloaded = _preloadedAd;
+    _preloadedAd = null;
+    if (preloaded != null) {
+      await _presentAd(preloaded);
+      return;
+    }
+
+    final completed = Completer<void>();
+    final timeout = Timer(const Duration(milliseconds: 2500), () {
+      if (!completed.isCompleted) completed.complete();
+    });
+
+    await InterstitialAd.load(
+      adUnitId: unitId,
+      request: const AdRequest(),
+      adLoadCallback: InterstitialAdLoadCallback(
+        onAdLoaded: (ad) async {
+          timeout.cancel();
+          if (completed.isCompleted) {
             ad.dispose();
-            if (!completed.isCompleted) completed.complete();
-          },
-        );
-        ad.show();
+            return;
+          }
+          await _presentAd(ad);
+          if (!completed.isCompleted) completed.complete();
+        },
+        onAdFailedToLoad: (_) {
+          timeout.cancel();
+          if (!completed.isCompleted) completed.complete();
+        },
+      ),
+    );
+
+    await completed.future;
+  }
+
+  static Future<void> _presentAd(InterstitialAd ad) {
+    final completer = Completer<void>();
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (shownAd) {
+        shownAd.dispose();
+        if (!completer.isCompleted) completer.complete();
       },
-      onAdFailedToLoad: (_) {
-        if (!completed.isCompleted) completed.complete();
+      onAdFailedToShowFullScreenContent: (shownAd, error) {
+        shownAd.dispose();
+        if (!completer.isCompleted) completer.complete();
       },
-    ),
-  );
-  await completed.future;
+    );
+    ad.show();
+    return completer.future;
+  }
 }
 
+Future<void> preloadContactInterstitial({bool isAdFree = false}) =>
+    ContactInterstitialController.preload(isAdFree: isAdFree);
+
+/// Shows at most one full-screen ad per app session before revealing a contact.
+/// Always skips for Trust/ad-free users and fails open if ads are unavailable.
+Future<void> showContactInterstitial({bool isAdFree = false}) =>
+    ContactInterstitialController.showOncePerSession(isAdFree: isAdFree);
+
 String? get _interstitialUnitId {
+  if (kIsWeb) return null;
   const androidProductionId = String.fromEnvironment(
     'ADMOB_ANDROID_INTERSTITIAL_UNIT_ID',
   );
