@@ -68,7 +68,7 @@ class LoginScreen extends ConsumerWidget {
                 const SizedBox(height: 20),
                 const Text('Good help is\ncloser than you think.', style: TextStyle(color: Colors.white, fontSize: 38, height: 1.08, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 14),
-                Text('Find trusted people for the work you need, or discover your next job nearby.', style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 16, height: 1.45)),
+                Text('Find trusted people for the work you need, වැඩට කෙනෙක්ව සොයන්න', style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 16, height: 1.45)),
                 const SizedBox(height: 28),
                 const _WelcomePerk(icon: Icons.verified_user_outlined, title: 'Trusted local professionals', subtitle: 'Profiles reviewed for peace of mind'),
                 const SizedBox(height: 12),
